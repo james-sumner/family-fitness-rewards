@@ -1,0 +1,72 @@
+# Family Fitness Rewards
+
+Kids earn points with exercise. Points buy screen time — **1 point = 1 minute**.
+
+- **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points, buy screen time, and spend it.
+- **Workouts tab** — log a workout for any kid, and manage the points rules (how much each workout is worth).
+- **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid.
+- **Settings tab** — parent settings: the use-it-or-lose-it rollover cap and the parent PIN.
+
+## The points model
+
+Everything earns points — by reps or by minutes, depending on the exercise.
+Points are the only currency that buys screen time, at 1 point per minute.
+Logging is pro-rata: 10 push-ups on the "20 push-ups = 5 points" rule earns
+3 points (rounded to the nearest point).
+
+## Use it or lose it
+
+The rollover cap is blank by default: points roll over forever. Set a number
+and each kid keeps only that many points when a new week starts on Sunday
+(America/Chicago time); the excess expires and is shown in Activity as a
+rollover entry. Banked screen time is never capped. The trim is applied
+automatically the first time the server sees a new week, and never more than
+once per week.
+
+## Parent PIN
+
+Parent actions — adjusting a kid's balance, adding/editing/deleting workout
+rules, adding/removing kids, changing the rollover cap, and changing the PIN —
+require the parent PIN. Changing the PIN requires entering the current PIN
+first; a wrong current PIN is rejected.
+
+**Default PIN: `4892`.** Change it in the Settings tab after your first login.
+
+The PIN is a family gate, not real security. Anyone who can reach the server
+on your network can use the kids' side of the app, and the PIN is stored in
+the data file — don't expose this server to the public internet without a
+reverse proxy and real authentication in front of it.
+
+## Install and run
+
+Requires Node.js 18 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Then open http://localhost:3000 in a browser. The port can be changed with
+the `PORT` environment variable, e.g. `PORT=8080 npm start`.
+
+## Where the data lives
+
+All data (kids, rules, balances, history, settings) is stored in `data.json`
+in the project folder. It is created from `seed.json` on first start, and
+`data.json` is gitignored so it never gets committed. To reset the app to its
+starting state, stop the server, delete `data.json`, and start it again.
+
+## Putting it on your home network
+
+Run it on a computer that stays on (a home server, a Raspberry Pi, an old
+laptop). Other devices on the same Wi-Fi can then open it at
+`http://<that-computer's-LAN-IP>:3000`. If you want to reach it away from
+home, put it behind a reverse proxy (Caddy, nginx, or Tailscale are the
+simple options) rather than opening the port directly to the internet — see
+the PIN note above.
+
+## About this copy
+
+This is a standalone copy of the Family Fitness Rewards app, forked from the
+version hosted in Muse. The two copies do not sync: changes made in one will
+not appear in the other.

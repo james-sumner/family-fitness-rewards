@@ -1,0 +1,358 @@
+// Family Fitness Rewards — frontend. Plain JS, no framework.
+let state = null;
+let filterKidId = 'all';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || 'Something went wrong.');
+  if (json.state) state = json.state;
+  return json;
+}
+
+async function apiMethod(path, method, body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || 'Something went wrong.');
+  if (json.state) state = json.state;
+  return json;
+}
+
+function askPin() {
+  const pin = window.prompt('Parent PIN:');
+  return pin === null ? null : pin;
+}
+
+async function load() {
+  state = await api('/api/state');
+  renderAll();
+}
+
+// ------------------------------------------------------------ tabs ----
+
+document.querySelectorAll('.tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ---------------------------------------------------------- family ----
+
+function kidName(id) {
+  const k = state.kids.find((x) => x.id === id);
+  return k ? k.name : 'Unknown';
+}
+
+function renderFamily() {
+  $('#kid-cards').innerHTML = state.kids.map((k) => `
+    <div class="card kid-card" style="--c:${esc(k.color)}">
+      <h3>${esc(k.name)}</h3>
+      <div class="big">${k.pointsBalance} <small>points</small></div>
+      <div class="big">${k.balanceMinutes} <small>banked screen min</small></div>
+      <div class="row">
+        <button class="btn" data-act="earn" data-kid="${k.id}">Earn points</button>
+        <button class="btn" data-act="convert" data-kid="${k.id}">Buy screen time</button>
+        <button class="btn" data-act="spend" data-kid="${k.id}">Spend time</button>
+        <button class="btn ghost" data-act="adjust" data-kid="${k.id}">Parent adjust</button>
+      </div>
+    </div>`).join('');
+}
+
+$('#add-kid-btn').addEventListener('click', () => {
+  $('#add-kid-form').classList.remove('hidden');
+});
+$('#cancel-kid-btn').addEventListener('click', () => {
+  $('#add-kid-form').classList.add('hidden');
+});
+$('#save-kid-btn').addEventListener('click', async () => {
+  const pin = askPin();
+  if (pin === null) return;
+  try {
+    await api('/api/kids', {
+      name: $('#new-kid-name').value,
+      color: $('#new-kid-color').value,
+      pin,
+    });
+    $('#new-kid-name').value = '';
+    $('#add-kid-form').classList.add('hidden');
+    renderAll();
+    toast('Kid added.');
+  } catch (e) { toast(e.message); }
+});
+
+// --------------------------------------------------------- workouts ----
+
+function renderWorkouts() {
+  $('#log-list').innerHTML = state.kids.map((k) => `
+    <div class="card log-row">
+      <strong>${esc(k.name)}</strong>
+      <div class="row">
+        <select id="rule-${k.id}">
+          ${state.rules.map((r) => `<option value="${r.id}">${esc(r.name)} — ${r.amount} ${r.basis === 'minutes' ? 'min' : 'x'} = ${r.points} pts</option>`).join('')}
+        </select>
+        <input id="qty-${k.id}" type="number" min="1" placeholder="How many?">
+        <button class="btn" data-log="${k.id}">+ Log</button>
+      </div>
+    </div>`).join('');
+
+  $('#rule-list').innerHTML = state.rules.map((r) => `
+    <div class="card rule">
+      <div><strong>${esc(r.name)}</strong><div class="meta">${r.amount} ${r.basis === 'minutes' ? 'minutes' : 'reps'} = ${r.points} pts</div></div>
+      <div class="row">
+        <button class="btn ghost" data-edit-rule="${r.id}">Edit</button>
+        <button class="btn ghost" data-del-rule="${r.id}">Delete</button>
+      </div>
+    </div>`).join('');
+}
+
+$('#add-rule-btn').addEventListener('click', () => {
+  $('#add-rule-form').classList.remove('hidden');
+});
+$('#cancel-rule-btn').addEventListener('click', () => {
+  $('#add-rule-form').classList.add('hidden');
+});
+$('#save-rule-btn').addEventListener('click', async () => {
+  const pin = askPin();
+  if (pin === null) return;
+  try {
+    await api('/api/rules', {
+      name: $('#new-rule-name').value,
+      basis: $('#new-rule-basis').value,
+      amount: Number($('#new-rule-amount').value),
+      points: Number($('#new-rule-points').value),
+      pin,
+    });
+    $('#add-rule-form').classList.add('hidden');
+    renderAll();
+    toast('Rule added.');
+  } catch (e) { toast(e.message); }
+});
+
+// --------------------------------------------------------- activity ----
+
+function renderActivity() {
+  const chips = [{ id: 'all', name: 'Everyone' }, ...state.kids.map((k) => ({ id: k.id, name: k.name }))];
+  $('#filter-chips').innerHTML = chips.map((c) => `
+    <button class="chip ${String(filterKidId) === String(c.id) ? 'active' : ''}" data-filter="${c.id}">${esc(c.name)}</button>`).join('');
+
+  const entries = state.entries.filter((e) => filterKidId === 'all' || e.kidId === Number(filterKidId));
+  $('#entry-list').innerHTML = entries.length ? entries.map((e) => {
+    const cls = e.points > 0 ? 'pos' : e.points < 0 ? 'neg' : '';
+    const pts = e.points ? `<span class="pts ${cls}">${e.points > 0 ? '+' : ''}${e.points} pts</span>` : '';
+    const mins = e.minutes ? `<span>${e.minutes > 0 ? '+' : ''}${e.minutes} min</span>` : '';
+    return `<li><strong>${esc(kidName(e.kidId))}</strong> — ${esc(e.label)} ${pts} ${mins}
+      ${e.note ? `<div class="hint">${esc(e.note)}</div>` : ''}
+      <div class="when">${new Date(e.at).toLocaleString()}</div></li>`;
+  }).join('') : '<li class="hint">No activity yet.</li>';
+}
+
+document.addEventListener('click', async (ev) => {
+  const chip = ev.target.closest('[data-filter]');
+  if (chip) {
+    filterKidId = chip.dataset.filter === 'all' ? 'all' : Number(chip.dataset.filter);
+    renderActivity();
+    return;
+  }
+  const logBtn = ev.target.closest('[data-log]');
+  if (logBtn) {
+    const kidId = Number(logBtn.dataset.log);
+    const ruleId = Number(document.getElementById('rule-' + kidId).value);
+    const qty = Number(document.getElementById('qty-' + kidId).value);
+    try {
+      const res = await api('/api/log-points', { kidId, ruleId, quantity: qty });
+      renderAll();
+      toast(`+${res.points} points for ${kidName(kidId)}!`);
+    } catch (e) { toast(e.message); }
+    return;
+  }
+  const delRule = ev.target.closest('[data-del-rule]');
+  if (delRule) {
+    const pin = askPin();
+    if (pin === null) return;
+    try {
+      await apiMethod('/api/rules/' + delRule.dataset.delRule, 'DELETE', { pin });
+      renderAll();
+      toast('Rule deleted.');
+    } catch (e) { toast(e.message); }
+    return;
+  }
+  const editRule = ev.target.closest('[data-edit-rule]');
+  if (editRule) {
+    const rule = state.rules.find((r) => r.id === Number(editRule.dataset.editRule));
+    openSheet('Edit rule: ' + rule.name, `
+      <label>Amount <input id="edit-amount" type="number" min="1" value="${rule.amount}"></label>
+      <label>Points <input id="edit-points" type="number" min="1" value="${rule.points}"></label>
+      <button class="btn" id="sheet-save">Save</button>`);
+    $('#sheet-save').addEventListener('click', async () => {
+      const pin = askPin();
+      if (pin === null) return;
+      try {
+        await apiMethod('/api/rules/' + rule.id, 'PUT', {
+          amount: Number($('#edit-amount').value),
+          points: Number($('#edit-points').value),
+          pin,
+        });
+        closeSheet();
+        renderAll();
+        toast('Rule updated.');
+      } catch (e) { toast(e.message); }
+    });
+    return;
+  }
+  const act = ev.target.closest('[data-act]');
+  if (act) {
+    const kidId = Number(act.dataset.kid);
+    const kid = state.kids.find((k) => k.id === kidId);
+    const kind = act.dataset.act;
+    if (kind === 'earn') {
+      openSheet(`Earn points — ${kid.name}`, `
+        <label>Workout
+          <select id="sheet-rule">${state.rules.map((r) => `<option value="${r.id}">${esc(r.name)} — ${r.amount} ${r.basis === 'minutes' ? 'min' : 'x'} = ${r.points} pts</option>`).join('')}</select>
+        </label>
+        <label>How many? <input id="sheet-qty" type="number" min="1"></label>
+        <button class="btn" id="sheet-save">Log it</button>`);
+      $('#sheet-save').addEventListener('click', async () => {
+        try {
+          const res = await api('/api/log-points', {
+            kidId,
+            ruleId: Number($('#sheet-rule').value),
+            quantity: Number($('#sheet-qty').value),
+          });
+          closeSheet();
+          renderAll();
+          toast(`+${res.points} points for ${kid.name}!`);
+        } catch (e) { toast(e.message); }
+      });
+    } else if (kind === 'convert') {
+      openSheet(`Buy screen time — ${kid.name}`, `
+        <p class="hint">${kid.pointsBalance} points available. 1 point = 1 minute.</p>
+        <label>Minutes <input id="sheet-min" type="number" min="1" max="${kid.pointsBalance}"></label>
+        <button class="btn" id="sheet-save">Convert</button>`);
+      $('#sheet-save').addEventListener('click', async () => {
+        try {
+          await api('/api/convert', { kidId, minutes: Number($('#sheet-min').value) });
+          closeSheet();
+          renderAll();
+          toast('Screen time banked.');
+        } catch (e) { toast(e.message); }
+      });
+    } else if (kind === 'spend') {
+      openSheet(`Spend screen time — ${kid.name}`, `
+        <p class="hint">${kid.balanceMinutes} banked minutes available.</p>
+        <label>Minutes <input id="sheet-min" type="number" min="1" max="${kid.balanceMinutes}"></label>
+        <button class="btn" id="sheet-save">Spend</button>`);
+      $('#sheet-save').addEventListener('click', async () => {
+        try {
+          await api('/api/spend', { kidId, minutes: Number($('#sheet-min').value) });
+          closeSheet();
+          renderAll();
+          toast('Enjoy!');
+        } catch (e) { toast(e.message); }
+      });
+    } else if (kind === 'adjust') {
+      openSheet(`Parent adjustment — ${kid.name}`, `
+        <label>Points (+ or −) <input id="sheet-delta" type="number"></label>
+        <label>Note <input id="sheet-note" type="text" placeholder="Why?"></label>
+        <button class="btn" id="sheet-save">Apply</button>`);
+      $('#sheet-save').addEventListener('click', async () => {
+        const pin = askPin();
+        if (pin === null) return;
+        try {
+          await api('/api/adjust-balance', {
+            kidId,
+            deltaPoints: Number($('#sheet-delta').value),
+            note: $('#sheet-note').value,
+            pin,
+          });
+          closeSheet();
+          renderAll();
+          toast('Balance adjusted.');
+        } catch (e) { toast(e.message); }
+      });
+    }
+  }
+});
+
+// --------------------------------------------------------- settings ----
+
+function renderSettings() {
+  const cap = state.settings.rolloverCapPoints;
+  $('#rollover-status').textContent = cap === null
+    ? 'Current: unlimited rollover — points never expire.'
+    : `Current: each kid keeps ${cap} points into a new week.`;
+  if (document.activeElement !== $('#rollover-cap')) {
+    $('#rollover-cap').value = cap === null ? '' : cap;
+  }
+}
+
+$('#save-cap-btn').addEventListener('click', async () => {
+  const pin = askPin();
+  if (pin === null) return;
+  const raw = $('#rollover-cap').value;
+  try {
+    await api('/api/settings/rollover', { cap: raw === '' ? null : Number(raw), pin });
+    renderAll();
+    toast('Rollover setting saved.');
+  } catch (e) { toast(e.message); }
+});
+
+$('#save-pin-btn').addEventListener('click', async () => {
+  try {
+    await api('/api/settings/pin', {
+      currentPin: $('#pin-current').value,
+      newPin: $('#pin-new').value,
+    });
+    $('#pin-current').value = '';
+    $('#pin-new').value = '';
+    toast('PIN changed.');
+  } catch (e) { toast(e.message); }
+});
+
+// ------------------------------------------------------------ sheet ----
+
+function openSheet(title, html) {
+  $('#sheet-title').textContent = title;
+  $('#sheet-body').innerHTML = html;
+  $('#sheet').classList.remove('hidden');
+}
+function closeSheet() {
+  $('#sheet').classList.add('hidden');
+}
+$('#sheet-close').addEventListener('click', closeSheet);
+$('#sheet').addEventListener('click', (ev) => {
+  if (ev.target.id === 'sheet') closeSheet();
+});
+
+// ------------------------------------------------------------ render ---
+
+function renderAll() {
+  renderFamily();
+  renderWorkouts();
+  renderActivity();
+  renderSettings();
+}
+
+load().catch(() => toast('Could not reach the server. Is it running?'));

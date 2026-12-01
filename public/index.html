@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family Fitness Rewards</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="banner">
+  <h1>🏃 Family Fitness Rewards</h1>
+  <p class="tagline">Exercise earns points. <strong>1 point = 1 minute of screen time.</strong></p>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="family" role="tab">Family</button>
+  <button class="tab" data-tab="workouts" role="tab">Workouts</button>
+  <button class="tab" data-tab="activity" role="tab">Activity</button>
+  <button class="tab" data-tab="settings" role="tab">Settings</button>
+</nav>
+
+<main>
+  <section id="tab-family" class="panel active">
+    <div id="kid-cards" class="cards"></div>
+    <button id="add-kid-btn" class="btn secondary">+ Add a kid</button>
+    <div id="add-kid-form" class="card form hidden">
+      <h3>Add a kid</h3>
+      <label>Name <input id="new-kid-name" type="text" placeholder="Name"></label>
+      <label>Card color <input id="new-kid-color" type="color" value="#3b82f6"></label>
+      <button id="save-kid-btn" class="btn">Save kid</button>
+      <button id="cancel-kid-btn" class="btn ghost">Cancel</button>
+    </div>
+  </section>
+
+  <section id="tab-workouts" class="panel">
+    <h2>Log a workout</h2>
+    <p class="hint">Pick a kid, pick a workout, enter how much they did. Points are pro-rata.</p>
+    <div id="log-list"></div>
+    <h2>Points rules</h2>
+    <div id="rule-list"></div>
+    <button id="add-rule-btn" class="btn secondary">+ Add a workout rule</button>
+    <div id="add-rule-form" class="card form hidden">
+      <h3>Add a workout rule</h3>
+      <label>Name <input id="new-rule-name" type="text" placeholder="e.g. Push-ups"></label>
+      <label>Earn by
+        <select id="new-rule-basis">
+          <option value="count">Count (reps)</option>
+          <option value="minutes">Minutes</option>
+        </select>
+      </label>
+      <label>Amount <input id="new-rule-amount" type="number" min="1" value="10"></label>
+      <label>Points earned <input id="new-rule-points" type="number" min="1" value="5"></label>
+      <button id="save-rule-btn" class="btn">Save rule</button>
+      <button id="cancel-rule-btn" class="btn ghost">Cancel</button>
+    </div>
+  </section>
+
+  <section id="tab-activity" class="panel">
+    <h2>Activity</h2>
+    <div id="filter-chips" class="chips"></div>
+    <ul id="entry-list" class="entries"></ul>
+  </section>
+
+  <section id="tab-settings" class="panel">
+    <h2>Parent settings</h2>
+    <div class="card">
+      <h3>Use it or lose it</h3>
+      <p id="rollover-status" class="hint"></p>
+      <label>Rollover cap (points kept each new week)
+        <input id="rollover-cap" type="number" min="0" placeholder="Blank = keep everything">
+      </label>
+      <p class="hint">Leave blank and points roll over forever. Set a number and each kid keeps only that many points when a new week starts on Sunday — the rest expires. Banked screen time is never capped.</p>
+      <button id="save-cap-btn" class="btn">Save rollover setting</button>
+    </div>
+    <div class="card">
+      <h3>Change parent PIN</h3>
+      <label>Current PIN <input id="pin-current" type="password" inputmode="numeric" autocomplete="off"></label>
+      <label>New PIN <input id="pin-new" type="password" inputmode="numeric" autocomplete="off"></label>
+      <button id="save-pin-btn" class="btn">Change PIN</button>
+      <p class="hint">The PIN only gates parent adjustments. It is a family gate, not real security — anyone on your home network who can open this page can use the kids' side.</p>
+    </div>
+  </section>
+</main>
+
+<div id="sheet" class="sheet hidden">
+  <div class="sheet-box">
+    <h3 id="sheet-title"></h3>
+    <div id="sheet-body"></div>
+    <button id="sheet-close" class="btn ghost">Close</button>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
