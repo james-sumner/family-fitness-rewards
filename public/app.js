@@ -106,18 +106,6 @@ $('#save-kid-btn').addEventListener('click', async () => {
 // --------------------------------------------------------- workouts ----
 
 function renderWorkouts() {
-  $('#log-list').innerHTML = state.kids.map((k) => `
-    <div class="card log-row">
-      <strong>${esc(k.name)}</strong>
-      <div class="row">
-        <select id="rule-${k.id}">
-          ${state.rules.map((r) => `<option value="${r.id}">${esc(r.name)} — ${r.amount} ${r.basis === 'minutes' ? 'min' : 'x'} = ${r.points} pts</option>`).join('')}
-        </select>
-        <input id="qty-${k.id}" type="number" min="1" placeholder="How many?">
-        <button class="btn" data-log="${k.id}">+ Log</button>
-      </div>
-    </div>`).join('');
-
   $('#rule-list').innerHTML = state.rules.map((r) => `
     <div class="card rule">
       <div><strong>${esc(r.name)}</strong><div class="meta">${r.amount} ${r.basis === 'minutes' ? 'minutes' : 'reps'} = ${r.points} pts</div></div>
@@ -249,18 +237,6 @@ document.addEventListener('click', async (ev) => {
   if (chip) {
     filterKidId = chip.dataset.filter === 'all' ? 'all' : Number(chip.dataset.filter);
     renderActivity();
-    return;
-  }
-  const logBtn = ev.target.closest('[data-log]');
-  if (logBtn) {
-    const kidId = Number(logBtn.dataset.log);
-    const ruleId = Number(document.getElementById('rule-' + kidId).value);
-    const qty = Number(document.getElementById('qty-' + kidId).value);
-    try {
-      const res = await api('/api/log-points', { kidId, ruleId, quantity: qty });
-      renderAll();
-      toast(`+${res.points} points for ${kidName(kidId)}!`);
-    } catch (e) { toast(e.message); }
     return;
   }
   const delRule = ev.target.closest('[data-del-rule]');
