@@ -4,8 +4,9 @@ Kids earn points with exercise. Points buy screen time — **1 point = 1 minute*
 
 - **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points, buy screen time, and spend it.
 - **Workouts tab** — log a workout for any kid, and manage the points rules (how much each workout is worth).
-- **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid.
-- **Settings tab** — parent settings: the use-it-or-lose-it rollover cap and the parent PIN.
+- **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points/minutes.
+- **Leaderboard tab** — who earned the most points in each period, plus the last period's winner.
+- **Settings tab** — parent settings: the use-it-or-lose-it rollover cap, winner bonus amounts, and the parent PIN.
 
 ## The points model
 
@@ -13,6 +14,35 @@ Everything earns points — by reps or by minutes, depending on the exercise.
 Points are the only currency that buys screen time, at 1 point per minute.
 Logging is pro-rata: 10 push-ups on the "20 push-ups = 5 points" rule earns
 3 points (rounded to the nearest point).
+
+## Leaderboard and winner bonuses
+
+The Leaderboard ranks kids by points **earned from workouts** in each
+period. Parent adjustments, screen-time buys, spending, rollovers, and
+bonuses never count — only logged workouts do. All periods end at
+7:00 PM America/Chicago time:
+
+- **Daily:** 7:00 PM → 7:00 PM the next day.
+- **Weekly:** Friday 7:00 PM → next Friday 7:00 PM.
+- **Monthly:** 7:00 PM on the last day of the previous month → 7:00 PM on
+  the last day of the current month.
+
+When a period ends, the kid who earned the most points in it
+automatically gets a bonus added to their points balance, recorded in
+Activity as a bonus entry. Bonus points do not count toward future
+leaderboard totals. The bonus is awarded the first time the server sees
+that the period has ended, and each period is settled exactly once —
+restarts can't double-award. On Friday at 7:00 PM the daily and weekly
+periods both end, so both bonuses are processed.
+
+Bonus amounts are set in Settings (defaults: **daily 5, weekly 15,
+monthly 30** points), behind the parent PIN.
+
+**Ties:** a bonus is never awarded automatically on a tie. The tie stays
+pending and shows on the Leaderboard tab as "Tie — parent picks the
+winner", listing the tied kids. A parent picks the winner there (PIN
+required); only the chosen kid gets the bonus. A tie stays pending with
+no bonus until a parent picks.
 
 ## Use it or lose it
 
@@ -26,8 +56,9 @@ once per week.
 ## Parent PIN
 
 Parent actions — adjusting a kid's balance, adding/editing/deleting workout
-rules, adding/removing kids, changing the rollover cap, and changing the PIN —
-require the parent PIN. Changing the PIN requires entering the current PIN
+rules, adding/removing kids, changing the rollover cap, changing the bonus
+amounts, deleting an activity entry, and picking a tie winner — require
+the parent PIN. Changing the PIN requires entering the current PIN
 first; a wrong current PIN is rejected.
 
 **Default PIN: `4892`.** Change it in the Settings tab after your first login.

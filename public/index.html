@@ -16,6 +16,7 @@
   <button class="tab active" data-tab="family" role="tab">Family</button>
   <button class="tab" data-tab="workouts" role="tab">Workouts</button>
   <button class="tab" data-tab="activity" role="tab">Activity</button>
+  <button class="tab" data-tab="leaderboard" role="tab">Leaderboard</button>
   <button class="tab" data-tab="settings" role="tab">Settings</button>
 </nav>
 
@@ -61,8 +62,25 @@
     <ul id="entry-list" class="entries"></ul>
   </section>
 
+  <section id="tab-leaderboard" class="panel">
+    <h2>Leaderboard</h2>
+    <p class="hint">Points earned from workouts only — parent adjustments, screen-time buys, and bonuses don't count. Periods end at 7:00 PM (Chicago time).</p>
+    <div id="pending-ties"></div>
+    <div id="lb-daily"></div>
+    <div id="lb-weekly"></div>
+    <div id="lb-monthly"></div>
+  </section>
+
   <section id="tab-settings" class="panel">
     <h2>Parent settings</h2>
+    <div class="card">
+      <h3>Winner bonuses</h3>
+      <p class="hint">When a period ends, the kid who earned the most points in it gets a bonus. Set how many points each win is worth. On a tie, no bonus is given automatically — a parent picks the winner on the Leaderboard tab.</p>
+      <label>Daily win bonus (points) <input id="bonus-daily" type="number" min="0"></label>
+      <label>Weekly win bonus (points) <input id="bonus-weekly" type="number" min="0"></label>
+      <label>Monthly win bonus (points) <input id="bonus-monthly" type="number" min="0"></label>
+      <button id="save-bonus-btn" class="btn">Save bonus settings</button>
+    </div>
     <div class="card">
       <h3>Use it or lose it</h3>
       <p id="rollover-status" class="hint"></p>

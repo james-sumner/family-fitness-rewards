@@ -9,6 +9,7 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST;
 const DATA_FILE = path.join(__dirname, 'data.json');
 const SEED_FILE = path.join(__dirname, 'seed.json');
 const TIMEZONE = 'America/Chicago';
@@ -19,12 +20,20 @@ app.use(express.static(path.join(__dirname, 'public')));
 // ---------------------------------------------------------------- data ----
 
 function loadData() {
+  let loaded;
   if (fs.existsSync(DATA_FILE)) {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    loaded = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  } else {
+    loaded = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
   }
-  const seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
-  fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2));
-  return seed;
+  // Migrate older data files forward: fields added after first install.
+  if (!loaded.settings) loaded.settings = {};
+  if (!loaded.settings.bonusPoints) {
+    loaded.settings.bonusPoints = { daily: 5, weekly: 15, monthly: 30 };
+  }
+  if (!loaded.settledPeriods) loaded.settledPeriods = {};
+  fs.writeFileSync(DATA_FILE, JSON.stringify(loaded, null, 2));
+  return loaded;
 }
 
 let data = loadData();
@@ -41,7 +50,7 @@ function addEntry(kidId, type, label, points, minutes, note) {
   data.entries.unshift({
     id: nextEntryId(),
     kidId,
-    type, // earn | convert | spend | adjust | rollover
+    type, // earn | convert | spend | adjust | rollover | bonus
     label,
     points,
     minutes,
@@ -99,8 +108,273 @@ function maybeRollover() {
   save();
 }
 
+// ------------------------------------------- leaderboard periods ----
+// Every leaderboard period ends at 7:00 PM America/Chicago:
+//   daily   — 7:00 PM → 7:00 PM the next day
+//   weekly  — Friday 7:00 PM → next Friday 7:00 PM
+//   monthly — 7:00 PM on the last day of the previous month → 7:00 PM on
+//             the last day of the current month
+// Boundaries are computed from the Chicago calendar, so DST changes never
+// shift the 7 PM local time.
+
+function tzOffsetMs(date) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = dtf.formatToParts(date);
+  const get = (t) => Number(parts.find((p) => p.type === t).value);
+  const asUTC = Date.UTC(get('year'), get('month') - 1, get('day'),
+    get('hour'), get('minute'), get('second'));
+  return asUTC - date.getTime();
+}
+
+// Epoch ms for a Chicago-local date/time (month is 1-12).
+// The offset is always subtracted from the original naive value; the
+// second pass just re-evaluates the offset at the first estimate, in
+// case a DST change falls between the two.
+function chicagoToUtcMs(year, month, day, hour, minute) {
+  const naive = Date.UTC(year, month - 1, day, hour, minute || 0);
+  const once = naive - tzOffsetMs(new Date(naive));
+  return naive - tzOffsetMs(new Date(once));
+}
+
+function chicagoParts(date) {
+  const ymd = chicagoYMD(date);
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE, hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+  });
+  const parts = dtf.formatToParts(date);
+  const get = (t) => Number(parts.find((p) => p.type === t).value);
+  const d = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day));
+  return { ...ymd, hour: get('hour'), minute: get('minute'), weekday: d.getUTCDay() };
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const dateKey = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+
+// Shift a UTC-midnight date by n days; returns {year, month, day}.
+function shiftDate(year, month, day, n) {
+  const d = new Date(Date.UTC(year, month - 1, day));
+  d.setUTCDate(d.getUTCDate() + n);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+function daysInMonth(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function periodContaining(type, nowMs) {
+  const p = chicagoParts(new Date(nowMs));
+  if (type === 'daily') {
+    let s = { year: p.year, month: p.month, day: p.day };
+    if (p.hour < 19) s = shiftDate(s.year, s.month, s.day, -1);
+    const e = shiftDate(s.year, s.month, s.day, 1);
+    return {
+      type, key: `daily:${dateKey(s.year, s.month, s.day)}`,
+      start: chicagoToUtcMs(s.year, s.month, s.day, 19, 0),
+      end: chicagoToUtcMs(e.year, e.month, e.day, 19, 0),
+    };
+  }
+  if (type === 'weekly') {
+    let back = (p.weekday - 5 + 7) % 7; // days since Friday
+    if (back === 0 && p.hour < 19) back = 7;
+    const s = shiftDate(p.year, p.month, p.day, -back);
+    const e = shiftDate(s.year, s.month, s.day, 7);
+    return {
+      type, key: `weekly:${dateKey(s.year, s.month, s.day)}`,
+      start: chicagoToUtcMs(s.year, s.month, s.day, 19, 0),
+      end: chicagoToUtcMs(e.year, e.month, e.day, 19, 0),
+    };
+  }
+  // monthly
+  let mYear = p.year, mMonth = p.month;
+  let end = chicagoToUtcMs(mYear, mMonth, daysInMonth(mYear, mMonth), 19, 0);
+  if (nowMs >= end) { // past this month's 7 PM close: next month's period
+    mMonth += 1;
+    if (mMonth === 13) { mMonth = 1; mYear += 1; }
+    end = chicagoToUtcMs(mYear, mMonth, daysInMonth(mYear, mMonth), 19, 0);
+  }
+  const prev = shiftDate(mYear, mMonth, 1, -1); // last day of previous month
+  return {
+    type, key: `monthly:${mYear}-${pad2(mMonth)}`,
+    start: chicagoToUtcMs(prev.year, prev.month, prev.day, 19, 0),
+    end,
+  };
+}
+
+// The most recently completed period of a type: the one whose end is the
+// latest 7 PM boundary at or before `beforeMs`.
+function lastCompletedPeriod(type, beforeMs) {
+  if (type === 'daily') {
+    const p = chicagoParts(new Date(beforeMs));
+    let e = { year: p.year, month: p.month, day: p.day };
+    if (p.hour < 19) e = shiftDate(e.year, e.month, e.day, -1);
+    const s = shiftDate(e.year, e.month, e.day, -1);
+    return {
+      type, key: `daily:${dateKey(s.year, s.month, s.day)}`,
+      start: chicagoToUtcMs(s.year, s.month, s.day, 19, 0),
+      end: chicagoToUtcMs(e.year, e.month, e.day, 19, 0),
+    };
+  }
+  if (type === 'weekly') {
+    const p = chicagoParts(new Date(beforeMs));
+    let back = (p.weekday - 5 + 7) % 7;
+    if (back === 0 && p.hour < 19) back = 7;
+    const e = shiftDate(p.year, p.month, p.day, -back);
+    const s = shiftDate(e.year, e.month, e.day, -7);
+    return {
+      type, key: `weekly:${dateKey(s.year, s.month, s.day)}`,
+      start: chicagoToUtcMs(s.year, s.month, s.day, 19, 0),
+      end: chicagoToUtcMs(e.year, e.month, e.day, 19, 0),
+    };
+  }
+  // monthly: the month whose last-day 7 PM is the latest one <= beforeMs
+  const p = chicagoParts(new Date(beforeMs));
+  let mYear = p.year, mMonth = p.month;
+  if (beforeMs < chicagoToUtcMs(mYear, mMonth, daysInMonth(mYear, mMonth), 19, 0)) {
+    mMonth -= 1;
+    if (mMonth === 0) { mMonth = 12; mYear -= 1; }
+  }
+  const end = chicagoToUtcMs(mYear, mMonth, daysInMonth(mYear, mMonth), 19, 0);
+  const prev = shiftDate(mYear, mMonth, 1, -1);
+  return {
+    type, key: `monthly:${mYear}-${pad2(mMonth)}`,
+    start: chicagoToUtcMs(prev.year, prev.month, prev.day, 19, 0),
+    end,
+  };
+}
+
+const fmtWhen = new Intl.DateTimeFormat('en-US', {
+  timeZone: TIMEZONE, month: 'short', day: 'numeric',
+  hour: 'numeric', minute: '2-digit',
+});
+function periodLabel(period) {
+  return `${fmtWhen.format(new Date(period.start))} → ${fmtWhen.format(new Date(period.end))}`;
+}
+
+// Points EARNED (logged workouts only) per kid in [start, end).
+// Adjustments, conversions, spending, rollovers and bonuses never count.
+function earnedTotals(start, end) {
+  const totals = new Map();
+  for (const e of data.entries) {
+    if (e.type !== 'earn') continue;
+    const at = new Date(e.at).getTime();
+    if (at >= start && at < end) {
+      totals.set(e.kidId, (totals.get(e.kidId) || 0) + e.points);
+    }
+  }
+  return totals;
+}
+
+function settlePeriod(period) {
+  if (data.settledPeriods[period.key]) return;
+  const totals = earnedTotals(period.start, period.end);
+  const bonus = data.settings.bonusPoints[period.type];
+  let max = 0;
+  for (const v of totals.values()) if (v > max) max = v;
+  const record = {
+    type: period.type, key: period.key, bonus,
+    start: period.start, end: period.end,
+    status: 'none', winnerKidId: null, winnerPoints: 0, tiedKidIds: [],
+  };
+  if (max <= 0) {
+    data.settledPeriods[period.key] = record; // nobody earned: no winner
+    save();
+    return;
+  }
+  const leaders = [...totals.entries()]
+    .filter(([, v]) => v === max).map(([k]) => k);
+  if (leaders.length > 1) {
+    // Tie: never auto-award. It stays pending until a parent picks.
+    record.status = 'tie';
+    record.tiedKidIds = leaders;
+    record.winnerPoints = max;
+    data.settledPeriods[period.key] = record;
+    save();
+    return;
+  }
+  const kid = findKid(leaders[0]);
+  kid.pointsBalance += bonus;
+  addEntry(kid.id, 'bonus', `${period.type} winner bonus`, bonus, 0,
+    `Won ${periodLabel(period)} with ${max} pts — +${bonus} bonus pts.`);
+  record.status = 'awarded';
+  record.winnerKidId = kid.id;
+  record.winnerPoints = max;
+  data.settledPeriods[period.key] = record;
+  save();
+}
+
+// Settle every completed period that hasn't been settled yet, looking back
+// far enough to catch periods that ended while the server was off. Each
+// period is settled at most once — the record in data.json is the guard,
+// so restarts can't double-award.
+function maybeSettleBonuses() {
+  const now = Date.now();
+  for (const type of ['daily', 'weekly', 'monthly']) {
+    const lookback = type === 'daily' ? 14 : type === 'weekly' ? 8 : 6;
+    let period = lastCompletedPeriod(type, now);
+    for (let i = 0; i < lookback && period; i++) {
+      if (!data.settledPeriods[period.key]) settlePeriod(period);
+      // The previous period is the one ending at this period's start.
+      period = lastCompletedPeriod(type, period.start);
+    }
+  }
+}
+
+function leaderboardFor(type) {
+  const now = Date.now();
+  const current = periodContaining(type, now);
+  const totals = earnedTotals(current.start, current.end);
+  const standings = data.kids
+    .map((k) => ({ kidId: k.id, name: k.name, points: totals.get(k.id) || 0 }))
+    .sort((a, b) => b.points - a.points);
+  const last = lastCompletedPeriod(type, now);
+  const rec = data.settledPeriods[last.key];
+  const lastTotals = earnedTotals(last.start, last.end);
+  const lastEntry = {
+    key: last.key,
+    label: periodLabel(last),
+    status: rec ? rec.status : 'pending',
+    bonus: rec ? rec.bonus : data.settings.bonusPoints[type],
+    winner: rec && rec.winnerKidId
+      ? { kidId: rec.winnerKidId, name: (findKid(rec.winnerKidId) || {}).name || 'Unknown', points: rec.winnerPoints }
+      : null,
+    tied: rec && rec.tiedKidIds
+      ? rec.tiedKidIds.map((id) => ({
+          kidId: id, name: (findKid(id) || {}).name || 'Unknown',
+          points: lastTotals.get(id) || 0,
+        }))
+      : [],
+  };
+  return {
+    type,
+    current: { key: current.key, label: periodLabel(current), standings },
+    last: lastEntry,
+  };
+}
+
+function pendingTies() {
+  return Object.values(data.settledPeriods)
+    .filter((r) => r.status === 'tie')
+    .sort((a, b) => b.end - a.end)
+    .map((r) => {
+      const totals = earnedTotals(r.start, r.end);
+      return {
+        periodType: r.type, periodKey: r.key, label: periodLabel(r),
+        bonus: r.bonus,
+        tied: r.tiedKidIds.map((id) => ({
+          kidId: id, name: (findKid(id) || {}).name || 'Unknown',
+          points: totals.get(id) || 0,
+        })),
+      };
+    });
+}
+
 maybeRollover();
-app.use('/api', (req, res, next) => { maybeRollover(); next(); });
+maybeSettleBonuses();
+app.use('/api', (req, res, next) => { maybeRollover(); maybeSettleBonuses(); next(); });
 
 // ------------------------------------------------------------- helpers ----
 
@@ -117,9 +391,18 @@ function publicState() {
   return {
     kids: data.kids,
     rules: data.rules,
-    settings: { rolloverCapPoints: data.settings.rolloverCapPoints },
+    settings: {
+      rolloverCapPoints: data.settings.rolloverCapPoints,
+      bonusPoints: data.settings.bonusPoints,
+    },
     entries: data.entries,
     weekStart: currentWeekKey(),
+    leaderboard: {
+      daily: leaderboardFor('daily'),
+      weekly: leaderboardFor('weekly'),
+      monthly: leaderboardFor('monthly'),
+    },
+    pendingTies: pendingTies(),
   };
 }
 
@@ -299,6 +582,65 @@ app.post('/api/settings/rollover', (req, res) => {
   res.json({ ok: true, state: publicState() });
 });
 
+// Parent action: delete one activity entry. Reverses its effect on the
+// kid's balances (points and banked minutes). Refused if the points or
+// minutes have already been used and reversing would go below zero.
+app.delete('/api/entries/:id', (req, res) => {
+  if (!requirePin(req, res)) return;
+  const entry = data.entries.find((e) => e.id === Number(req.params.id));
+  if (!entry) return res.status(404).json({ error: 'Activity not found.' });
+  const kid = findKid(entry.kidId);
+  if (!kid) return res.status(404).json({ error: 'Kid not found.' });
+  if (kid.pointsBalance - entry.points < 0 || kid.balanceMinutes - entry.minutes < 0) {
+    return res.status(400).json({
+      error: 'That activity can’t be deleted — its points or minutes have already been used.',
+    });
+  }
+  kid.pointsBalance -= entry.points;
+  kid.balanceMinutes -= entry.minutes;
+  data.entries = data.entries.filter((e) => e.id !== entry.id);
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
+// Parent action: winner bonus amounts per period type (points).
+app.post('/api/settings/bonuses', (req, res) => {
+  if (!requirePin(req, res)) return;
+  const next = {};
+  for (const type of ['daily', 'weekly', 'monthly']) {
+    const v = Math.floor(Number(req.body[type]));
+    if (!Number.isFinite(v) || v < 0) {
+      return res.status(400).json({ error: 'Bonus amounts must be 0 or more.' });
+    }
+    next[type] = v;
+  }
+  data.settings.bonusPoints = next;
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
+// Parent action: pick the winner for a pending tie. Awards that period's
+// bonus to the chosen kid and records it; the other tied kids get nothing.
+app.post('/api/ties/resolve', (req, res) => {
+  if (!requirePin(req, res)) return;
+  const record = data.settledPeriods[req.body.periodKey];
+  if (!record || record.status !== 'tie') {
+    return res.status(404).json({ error: 'That tie is no longer pending.' });
+  }
+  const kid = findKid(req.body.kidId);
+  if (!kid || !record.tiedKidIds.includes(kid.id)) {
+    return res.status(400).json({ error: 'Pick one of the tied kids.' });
+  }
+  kid.pointsBalance += record.bonus;
+  addEntry(kid.id, 'bonus', `${record.type} winner bonus`, record.bonus, 0,
+    `Tie-breaker pick for ${periodLabel(record)} — +${record.bonus} bonus pts.`);
+  record.status = 'awarded';
+  record.winnerKidId = kid.id;
+  record.resolvedByParent = true;
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
 // Parent action: change the PIN. Requires the current PIN first.
 app.post('/api/settings/pin', (req, res) => {
   if (req.body.currentPin !== data.settings.parentPin) {
@@ -313,6 +655,6 @@ app.post('/api/settings/pin', (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(PORT, () => {
-  console.log(`Family Fitness Rewards running at http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Family Fitness Rewards running at http://${HOST || 'localhost'}:${PORT}`);
 });

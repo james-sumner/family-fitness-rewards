@@ -41,6 +41,13 @@ input[type="color"] { padding: 2px; height: 40px; }
 .entries li { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
 .entries .when { color: #6b7280; font-size: 0.8rem; }
 .entries .pts { font-weight: 700; }
+.standings { list-style: none; padding: 0; margin: 8px 0; }
+.standings li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f3f4f6; }
+.standings li:last-child { border-bottom: none; }
+.standings .rank { color: #6b7280; width: 20px; }
+.standings li strong { margin-left: auto; }
+.tie-card { border: 2px solid #f59e0b; background: #fffbeb; margin-bottom: 12px; }
+#lb-daily, #lb-weekly, #lb-monthly { margin-bottom: 12px; }
 .entries .pts.neg { color: #dc2626; }
 .entries .pts.pos { color: #16a34a; }
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: flex-end; justify-content: center; z-index: 20; }

@@ -165,9 +165,84 @@ function renderActivity() {
     const mins = e.minutes ? `<span>${e.minutes > 0 ? '+' : ''}${e.minutes} min</span>` : '';
     return `<li><strong>${esc(kidName(e.kidId))}</strong> — ${esc(e.label)} ${pts} ${mins}
       ${e.note ? `<div class="hint">${esc(e.note)}</div>` : ''}
-      <div class="when">${new Date(e.at).toLocaleString()}</div></li>`;
+      <div class="when">${new Date(e.at).toLocaleString()}</div>
+      <button class="btn ghost" data-del-entry="${e.id}">Delete</button></li>`;
   }).join('') : '<li class="hint">No activity yet.</li>';
 }
+
+// ------------------------------------------------------ leaderboard ----
+
+function renderLeaderboard() {
+  const lb = state.leaderboard;
+  const ties = state.pendingTies || [];
+  $('#pending-ties').innerHTML = ties.length ? `
+    <div class="card tie-card">
+      <h3>🏆 Tie — parent picks the winner</h3>
+      ${ties.map((t) => `
+        <p><strong>${t.periodType === 'daily' ? 'Daily' : t.periodType === 'weekly' ? 'Weekly' : 'Monthly'}</strong> · ${esc(t.label)} · bonus: ${t.bonus} pts</p>
+        <div class="row">
+          ${t.tied.map((k) => `<button class="btn" data-pick-winner data-period="${esc(t.periodKey)}" data-kid="${k.kidId}">${esc(k.name)} (${k.points} pts)</button>`).join('')}
+        </div>`).join('')}
+    </div>` : '';
+
+  const titles = {
+    daily: 'Daily — 7:00 PM to 7:00 PM',
+    weekly: 'Weekly — Friday 7:00 PM to Friday 7:00 PM',
+    monthly: 'Monthly — last day 7:00 PM to last day 7:00 PM',
+  };
+  for (const type of ['daily', 'weekly', 'monthly']) {
+    const section = lb[type];
+    const last = section.last;
+    let lastLine;
+    if (last.status === 'awarded' && last.winner) {
+      lastLine = `Last winner: <strong>${esc(last.winner.name)}</strong> (${last.winner.points} pts) — +${last.bonus} bonus pts`;
+    } else if (last.status === 'tie') {
+      lastLine = `Last period ended in a <strong>tie</strong> between ${last.tied.map((k) => esc(k.name)).join(' and ')} (${last.tied[0] ? last.tied[0].points : 0} pts each) — pick a winner above.`;
+    } else {
+      lastLine = 'Last period: no winner (nobody earned points).';
+    }
+    $('#lb-' + type).innerHTML = `
+      <div class="card">
+        <h3>${titles[type]}</h3>
+        <p class="hint">${esc(section.current.label)}</p>
+        <ol class="standings">
+          ${section.current.standings.map((s, i) => `
+            <li><span class="rank">${i + 1}.</span> ${esc(s.name)} <strong>${s.points} pts</strong></li>`).join('')}
+        </ol>
+        <p class="hint">${esc(last.label)} — ${lastLine}</p>
+      </div>`;
+  }
+}
+
+document.addEventListener('click', async (ev) => {
+  const pick = ev.target.closest('[data-pick-winner]');
+  if (pick) {
+    const pin = askPin();
+    if (pin === null) return;
+    try {
+      await api('/api/ties/resolve', {
+        periodKey: pick.dataset.period,
+        kidId: Number(pick.dataset.kid),
+        pin,
+      });
+      renderAll();
+      toast('Winner picked — bonus awarded.');
+    } catch (e) { toast(e.message); }
+    return;
+  }
+  const delEntry = ev.target.closest('[data-del-entry]');
+  if (delEntry) {
+    if (!window.confirm('Are you sure you want to delete this activity? This will undo its points and minutes.')) return;
+    const pin = askPin();
+    if (pin === null) return;
+    try {
+      await apiMethod('/api/entries/' + delEntry.dataset.delEntry, 'DELETE', { pin });
+      renderAll();
+      toast('Activity deleted.');
+    } catch (e) { toast(e.message); }
+    return;
+  }
+});
 
 document.addEventListener('click', async (ev) => {
   const chip = ev.target.closest('[data-filter]');
@@ -306,7 +381,26 @@ function renderSettings() {
   if (document.activeElement !== $('#rollover-cap')) {
     $('#rollover-cap').value = cap === null ? '' : cap;
   }
+  const b = state.settings.bonusPoints || { daily: 5, weekly: 15, monthly: 30 };
+  if (document.activeElement !== $('#bonus-daily')) $('#bonus-daily').value = b.daily;
+  if (document.activeElement !== $('#bonus-weekly')) $('#bonus-weekly').value = b.weekly;
+  if (document.activeElement !== $('#bonus-monthly')) $('#bonus-monthly').value = b.monthly;
 }
+
+$('#save-bonus-btn').addEventListener('click', async () => {
+  const pin = askPin();
+  if (pin === null) return;
+  try {
+    await api('/api/settings/bonuses', {
+      daily: Number($('#bonus-daily').value),
+      weekly: Number($('#bonus-weekly').value),
+      monthly: Number($('#bonus-monthly').value),
+      pin,
+    });
+    renderAll();
+    toast('Bonus settings saved.');
+  } catch (e) { toast(e.message); }
+});
 
 $('#save-cap-btn').addEventListener('click', async () => {
   const pin = askPin();
@@ -352,6 +446,7 @@ function renderAll() {
   renderFamily();
   renderWorkouts();
   renderActivity();
+  renderLeaderboard();
   renderSettings();
 }
 
