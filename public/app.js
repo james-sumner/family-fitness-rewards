@@ -72,11 +72,13 @@ function renderFamily() {
       <h3>${esc(k.name)}</h3>
       <div class="big">${k.pointsBalance} <small>points</small></div>
       <div class="big">${k.balanceMinutes} <small>banked screen min</small></div>
+      ${(k.pointsMultiplier || 1) !== 1 ? `<div class="hint">${esc(String(k.pointsMultiplier))}× points on workouts</div>` : ''}
       <div class="row">
         <button class="btn" data-act="earn" data-kid="${k.id}">Earn points</button>
         <button class="btn" data-act="convert" data-kid="${k.id}">Buy screen time</button>
         <button class="btn" data-act="spend" data-kid="${k.id}">Spend time</button>
         <button class="btn ghost" data-act="adjust" data-kid="${k.id}">Parent adjust</button>
+        <button class="btn ghost" data-act="edit-kid" data-kid="${k.id}">Edit</button>
       </div>
     </div>`).join('');
 }
@@ -295,9 +297,11 @@ document.addEventListener('click', async (ev) => {
     const kid = state.kids.find((k) => k.id === kidId);
     const kind = act.dataset.act;
     if (kind === 'earn') {
+      const mult = kid.pointsMultiplier || 1;
       openSheet(`Earn points — ${kid.name}`, `
+        ${mult !== 1 ? `<p class="hint">${esc(kid.name)} earns ${mult}× points on every workout.</p>` : ''}
         <label>Workout
-          <select id="sheet-rule">${state.rules.map((r) => `<option value="${r.id}">${esc(r.name)} — ${r.amount} ${r.basis === 'minutes' ? 'min' : 'x'} = ${r.points} pts</option>`).join('')}</select>
+          <select id="sheet-rule">${state.rules.map((r) => `<option value="${r.id}">${esc(r.name)} — ${r.amount} ${r.basis === 'minutes' ? 'min' : 'x'} = ${mult === 1 ? r.points : Math.round(r.points * mult)} pts</option>`).join('')}</select>
         </label>
         <div class="hint">${state.rules.map((r) => esc(capUsageLine(kid.id, r))).join('<br>')}</div>
         <p class="hint">Weekly caps reset Friday at 7:00 PM.</p>
@@ -361,6 +365,29 @@ document.addEventListener('click', async (ev) => {
           closeSheet();
           renderAll();
           toast('Balance adjusted.');
+        } catch (e) { toast(e.message); }
+      });
+    } else if (kind === 'edit-kid') {
+      const mult = kid.pointsMultiplier || 1;
+      openSheet(`Edit kid — ${kid.name}`, `
+        <label>Name <input id="sheet-name" type="text" value="${esc(kid.name)}"></label>
+        <label>Card color <input id="sheet-color" type="color" value="${esc(kid.color)}"></label>
+        <label>Points multiplier <input id="sheet-mult" type="number" min="0.1" step="0.1" value="${mult}"></label>
+        <p class="hint">A multiplier above 1 helps a younger kid keep up: at 2×, a 5-point workout earns 10 points. It applies only to workouts — not to parent adjustments, bonuses, or screen-time buys.</p>
+        <button class="btn" id="sheet-save">Save</button>`);
+      $('#sheet-save').addEventListener('click', async () => {
+        const pin = askPin();
+        if (pin === null) return;
+        try {
+          await apiMethod('/api/kids/' + kid.id, 'PUT', {
+            name: $('#sheet-name').value,
+            color: $('#sheet-color').value,
+            pointsMultiplier: Number($('#sheet-mult').value),
+            pin,
+          });
+          closeSheet();
+          renderAll();
+          toast('Kid updated.');
         } catch (e) { toast(e.message); }
       });
     }

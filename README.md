@@ -2,7 +2,7 @@
 
 Kids earn points with exercise. Points buy screen time — **1 point = 1 minute**.
 
-- **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points, buy screen time, and spend it.
+- **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points, buy screen time, and spend it. Each card also has Edit (parent PIN required) for the kid's name, card color, and points multiplier.
 - **Workouts tab** — manage the points rules (how much each workout is worth, and each workout's weekly points cap). To log a workout, use the Earn points button on a kid's card in the Family tab.
 - **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points/minutes.
 - **Leaderboard tab** — who earned the most points in each period, plus the last period's winner.
@@ -14,6 +14,18 @@ Everything earns points — by reps or by minutes, depending on the exercise.
 Points are the only currency that buys screen time, at 1 point per minute.
 Logging is pro-rata: 10 push-ups on the "20 push-ups = 5 points" rule earns
 3 points (rounded to the nearest point).
+
+## Per-kid points multipliers
+
+Each kid has a points multiplier (default 1×), editable on their card
+behind the parent PIN — decimals like 1.5 are allowed. It applies only to
+points earned from workouts: at 2×, a 5-point workout earns 10 points, and
+the Activity entry notes "(2× multiplier)". It never applies to parent
+adjustments (exact manual grants), winner bonuses, conversions, or spending.
+The leaderboard needs no special handling — entries record the multiplied
+points, so standings reflect multipliers automatically. The weekly
+per-workout cap counts post-multiplier points, so a 2× kid reaches a points
+cap twice as fast.
 
 ## Weekly per-workout points caps
 

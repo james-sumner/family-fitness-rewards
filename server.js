@@ -38,6 +38,17 @@ function loadData() {
       if (rule.weeklyCap === undefined) rule.weeklyCap = null;
     }
   }
+  // Per-kid points multipliers: kids recorded before multipliers existed
+  // default to 1×. Invalid values (0, negative, non-numeric) also reset.
+  if (Array.isArray(loaded.kids)) {
+    for (const kid of loaded.kids) {
+      if (kid.pointsMultiplier === undefined
+        || !Number.isFinite(kid.pointsMultiplier)
+        || kid.pointsMultiplier <= 0) {
+        kid.pointsMultiplier = 1;
+      }
+    }
+  }
   // Earn entries recorded before ruleId was stored: match them to their
   // rule by name when exactly one rule has that name. Unmatched entries
   // keep no ruleId and simply don't count toward any cap.
@@ -483,7 +494,12 @@ app.post('/api/log-points', (req, res) => {
   if (!Number.isFinite(qty) || qty <= 0) {
     return res.status(400).json({ error: 'Enter a quantity greater than 0.' });
   }
-  const points = Math.round((qty / rule.amount) * rule.points);
+  // Per-kid points multiplier: younger kids earn more per workout (2×
+  // turns a 5-point workout into 10). Applies only here — never to parent
+  // adjustments, bonuses, conversions, or spending.
+  const mult = Number.isFinite(kid.pointsMultiplier) && kid.pointsMultiplier > 0
+    ? kid.pointsMultiplier : 1;
+  const points = Math.round((qty / rule.amount) * rule.points * mult);
   if (points <= 0) {
     return res.status(400).json({ error: 'That is not enough to earn a point yet.' });
   }
@@ -509,7 +525,7 @@ app.post('/api/log-points', (req, res) => {
   kid.pointsBalance += awarded;
   const unit = rule.basis === 'minutes' ? 'min' : 'x';
   addEntry(kid.id, 'earn', rule.name, awarded, 0,
-    `${qty} ${unit} → +${awarded} pts${capped ? ' (weekly cap)' : ''}`, rule.id);
+    `${qty} ${unit} → +${awarded} pts${mult !== 1 ? ` (${mult}× multiplier)` : ''}${capped ? ' (weekly cap)' : ''}`, rule.id);
   save();
   res.json({ ok: true, points: awarded, capped, state: publicState() });
 });
@@ -579,6 +595,7 @@ app.post('/api/kids', (req, res) => {
     color: String(req.body.color || '#3b82f6'),
     pointsBalance: 0,
     balanceMinutes: 0,
+    pointsMultiplier: 1,
   };
   data.kids.push(kid);
   save();
@@ -591,6 +608,13 @@ app.put('/api/kids/:id', (req, res) => {
   if (!kid) return res.status(404).json({ error: 'Kid not found.' });
   if (req.body.name) kid.name = String(req.body.name).trim();
   if (req.body.color) kid.color = String(req.body.color);
+  if (req.body.pointsMultiplier !== undefined) {
+    const mult = Number(req.body.pointsMultiplier);
+    if (!Number.isFinite(mult) || mult <= 0) {
+      return res.status(400).json({ error: 'Points multiplier must be a number greater than 0.' });
+    }
+    kid.pointsMultiplier = mult;
+  }
   save();
   res.json({ ok: true, state: publicState() });
 });
