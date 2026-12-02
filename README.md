@@ -4,7 +4,7 @@ Kids earn points with exercise and spend them in the **Exchange** — a shop
 of things, treats, outings, and screen time, stocked by a parent.
 
 - **Family tab** — each kid's points balance, with buttons to earn points and spend points. Each card also shows the automatic weekly rewards the kid has earned this week (pending until the Friday 7:00 PM close, or granted), and has Parent adjust and Edit (parent PIN required) for the kid's name, card color, and points multiplier.
-- **Exchange tab** — the shop. Pick who is buying, then buy any item with points. Items the selected kid can't afford show a greyed-out Buy button with how many more points they need. A parent adds, edits, and deletes items there (PIN required).
+- **Exchange tab** — manage the shop items. A parent adds, edits, and deletes items there (PIN required). Buying happens on the Family tab, from the Spend points button on a kid's card.
 - **Workouts tab** — manage the points rules (how much each workout is worth, and each workout's weekly points cap). To log a workout, use the Earn points button on a kid's card in the Family tab.
 - **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points.
 - **Leaderboard tab** — who earned the most points in each period, plus the last period's winner.
@@ -28,14 +28,13 @@ item like anything else. The list starts empty — a parent adds everything.
 Adding, editing, and deleting items all require the parent PIN. Deleting an
 item does not delete past purchases or rewards of it — history stays.
 
-To buy, pick the kid in the "Buying as" selector and press Buy — or use the
-Spend points button on a kid's card, which lists every item for that kid
-with the same affordability check. The cost comes out of their points
-balance and the purchase is recorded in Activity. If they can't afford an
-item, its Buy button is greyed out with how many more points they need
-("Need 3 more points") instead of failing on click; the server still
-validates every purchase as a backstop ("Not enough points — Movie night
-costs 15 pts, Philip has 12.").
+To buy, use the Spend points button on a kid's card in the Family tab,
+which lists every item for that kid with the affordability check. The cost
+comes out of their points balance and the purchase is recorded in
+Activity. If they can't afford an item, its Buy button is greyed out with
+how many more points they need ("Need 3 more points") instead of failing
+on click; the server still validates every purchase as a backstop ("Not
+enough points — Movie night costs 15 pts, Philip has 12.").
 
 ### One-time migration: screen-time points restored
 

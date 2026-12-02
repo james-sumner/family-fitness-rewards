@@ -164,30 +164,17 @@ $('#save-rule-btn').addEventListener('click', async () => {
 
 // --------------------------------------------------------- exchange ----
 
-let exchangeKidId = null;
-
+// The Exchange tab is management only: a parent adds, edits, and deletes
+// items here. Buying happens on the Family tab, from the Spend points
+// button on a kid's card — there is no "buying as" selector here.
 function renderExchange() {
   const items = state.exchangeItems || [];
-  if ((exchangeKidId == null || !state.kids.some((k) => k.id === exchangeKidId)) && state.kids.length) {
-    exchangeKidId = state.kids[0].id;
-  }
-  const buyer = state.kids.find((k) => k.id === exchangeKidId);
-  $('#exchange-kid').innerHTML = state.kids.map((k) => `
-    <option value="${k.id}" ${k.id === exchangeKidId ? 'selected' : ''}>${esc(k.name)} (${k.pointsBalance} pts)</option>`).join('');
   $('#exchange-list').innerHTML = items.length ? items.map((item) => {
     const auto = item.autoThreshold != null
-      ? `<div class="meta">🎁 Free if you earn ${item.autoThreshold}+ pts this week${buyer ? ` — ${esc(buyer.name)} has earned ${state.weeklyEarned?.[buyer.id] || 0}` : ''}</div>` : '';
-    // Items the selected kid can't afford show a greyed-out Buy button
-    // and how many more points they need, instead of failing on click.
-    const buyBtn = !buyer
-      ? `<button class="btn" disabled>Buy</button><span class="hint">Add a kid first.</span>`
-      : buyer.pointsBalance >= item.costPoints
-        ? `<button class="btn" data-buy-item="${item.id}">Buy</button>`
-        : `<button class="btn" disabled>Buy</button><span class="hint">Need ${item.costPoints - buyer.pointsBalance} more point${item.costPoints - buyer.pointsBalance === 1 ? '' : 's'}</span>`;
+      ? `<div class="meta">🎁 Free if you earn ${item.autoThreshold}+ pts this week</div>` : '';
     return `<div class="card rule">
       <div><strong>${esc(item.name)}</strong><div class="meta">${item.costPoints} pts</div>${auto}</div>
       <div class="row">
-        ${buyBtn}
         <button class="btn ghost" data-edit-item="${item.id}">Edit</button>
         <button class="btn ghost" data-del-item="${item.id}">Delete</button>
       </div>
@@ -221,11 +208,6 @@ function openSpendPointsSheet(kidId) {
   if (!kid) return;
   openSheet(`Spend points — ${kid.name}`, spendPointsSheetHtml(kid));
 }
-
-$('#exchange-kid').addEventListener('change', (ev) => {
-  exchangeKidId = Number(ev.target.value);
-  renderExchange();
-});
 
 $('#add-item-btn').addEventListener('click', () => {
   $('#add-item-form').classList.remove('hidden');
@@ -350,17 +332,6 @@ document.addEventListener('click', async (ev) => {
   if (chip) {
     filterKidId = chip.dataset.filter === 'all' ? 'all' : Number(chip.dataset.filter);
     renderActivity();
-    return;
-  }
-  const buyItem = ev.target.closest('[data-buy-item]');
-  if (buyItem) {
-    const buyer = state.kids.find((k) => k.id === exchangeKidId);
-    if (!buyer) { toast('Pick who is buying first.'); return; }
-    try {
-      await api('/api/exchange/buy', { kidId: buyer.id, itemId: Number(buyItem.dataset.buyItem) });
-      renderAll();
-      toast(`${buyer.name} bought it!`);
-    } catch (e) { toast(e.message); }
     return;
   }
   const spendBuy = ev.target.closest('[data-spend-buy]');
