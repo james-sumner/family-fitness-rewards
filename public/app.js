@@ -186,7 +186,8 @@ function renderExchange() {
 // Buy button when they can afford it and a greyed-out one with "Need X
 // more points" when they can't.
 function spendPointsSheetHtml(kid) {
-  const items = state.exchangeItems || [];
+  // Cheapest first, so kids see what they can afford right away.
+  const items = [...(state.exchangeItems || [])].sort((a, b) => a.costPoints - b.costPoints);
   const rows = items.length ? items.map((item) => {
     const afford = kid.pointsBalance >= item.costPoints;
     const need = item.costPoints - kid.pointsBalance;
