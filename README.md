@@ -3,7 +3,7 @@
 Kids earn points with exercise. Points buy screen time — **1 point = 1 minute**.
 
 - **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points, buy screen time, and spend it.
-- **Workouts tab** — log a workout for any kid, and manage the points rules (how much each workout is worth).
+- **Workouts tab** — manage the points rules (how much each workout is worth, and each workout's weekly points cap). To log a workout, use the Earn points button on a kid's card in the Family tab.
 - **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points/minutes.
 - **Leaderboard tab** — who earned the most points in each period, plus the last period's winner.
 - **Settings tab** — parent settings: the use-it-or-lose-it rollover cap, winner bonus amounts, and the parent PIN.
@@ -15,12 +15,34 @@ Points are the only currency that buys screen time, at 1 point per minute.
 Logging is pro-rata: 10 push-ups on the "20 push-ups = 5 points" rule earns
 3 points (rounded to the nearest point).
 
+## Weekly per-workout points caps
+
+Each workout rule can have a weekly points cap (blank = no cap), set when
+adding or editing the rule in the Workouts tab, behind the parent PIN. The
+cap applies per kid: every kid can earn up to that many points from that
+workout each week. The cap week runs **Friday 7:00 PM → next Friday
+7:00 PM** (America/Chicago) — the same window as the weekly leaderboard
+period.
+
+When a kid logs a workout that would take them past the cap, they are
+awarded only the points left under the cap (e.g. 3 points left of a 20 cap,
+a 5-point log earns 3), and the entry notes "(weekly cap)". Once the cap is
+reached, further logs of that workout earn nothing until the week resets,
+and the app says so: "Weekly cap reached for Push-ups (20 pts/week)." Other
+workouts and other kids are unaffected, and only workout-earned points count
+toward a cap — parent adjustments, screen-time buys, spending, rollovers,
+and bonuses never do. The Earn points sheet shows each rule's usage for that
+kid ("Push-ups — 12/20 pts this week" or "No cap"), and each rule card in the
+Workouts tab shows its cap.
+
 ## Leaderboard and winner bonuses
 
-The Leaderboard ranks kids by points **earned from workouts** in each
-period. Parent adjustments, screen-time buys, spending, rollovers, and
-bonuses never count — only logged workouts do. All periods end at
-7:00 PM America/Chicago time:
+The Leaderboard ranks kids by points **earned from workouts, plus parent
+adjustments,** in each period. A positive adjustment adds points and a
+negative one subtracts them, in the period the adjustment was made.
+Screen-time buys, spending, rollovers, and winner bonuses never count —
+a bonus for winning a past period must not inflate the current period's
+standings. All periods end at 7:00 PM America/Chicago time:
 
 - **Daily:** 7:00 PM → 7:00 PM the next day.
 - **Weekly:** Friday 7:00 PM → next Friday 7:00 PM.

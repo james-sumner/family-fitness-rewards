@@ -105,10 +105,21 @@ $('#save-kid-btn').addEventListener('click', async () => {
 
 // --------------------------------------------------------- workouts ----
 
+function capText(rule) {
+  return rule.weeklyCap == null ? 'No weekly cap' : `Weekly cap: ${rule.weeklyCap} pts`;
+}
+
+// "Push-ups — 12/20 pts this week" or "Push-ups — No cap", for one kid.
+function capUsageLine(kidId, rule) {
+  const used = (state.capUsage && state.capUsage[kidId] && state.capUsage[kidId][rule.id]) || 0;
+  if (rule.weeklyCap == null) return `${rule.name} — No cap`;
+  return `${rule.name} — ${used}/${rule.weeklyCap} pts this week`;
+}
+
 function renderWorkouts() {
   $('#rule-list').innerHTML = state.rules.map((r) => `
     <div class="card rule">
-      <div><strong>${esc(r.name)}</strong><div class="meta">${r.amount} ${r.basis === 'minutes' ? 'minutes' : 'reps'} = ${r.points} pts</div></div>
+      <div><strong>${esc(r.name)}</strong><div class="meta">${r.amount} ${r.basis === 'minutes' ? 'minutes' : 'reps'} = ${r.points} pts</div><div class="meta">${esc(capText(r))}</div></div>
       <div class="row">
         <button class="btn ghost" data-edit-rule="${r.id}">Edit</button>
         <button class="btn ghost" data-del-rule="${r.id}">Delete</button>
@@ -126,11 +137,13 @@ $('#save-rule-btn').addEventListener('click', async () => {
   const pin = askPin();
   if (pin === null) return;
   try {
+    const capRaw = $('#new-rule-cap').value;
     await api('/api/rules', {
       name: $('#new-rule-name').value,
       basis: $('#new-rule-basis').value,
       amount: Number($('#new-rule-amount').value),
       points: Number($('#new-rule-points').value),
+      weeklyCap: capRaw === '' ? null : Number(capRaw),
       pin,
     });
     $('#add-rule-form').classList.add('hidden');
@@ -256,14 +269,17 @@ document.addEventListener('click', async (ev) => {
     openSheet('Edit rule: ' + rule.name, `
       <label>Amount <input id="edit-amount" type="number" min="1" value="${rule.amount}"></label>
       <label>Points <input id="edit-points" type="number" min="1" value="${rule.points}"></label>
+      <label>Weekly points cap <input id="edit-cap" type="number" min="0" placeholder="Blank = no cap" value="${rule.weeklyCap == null ? '' : rule.weeklyCap}"></label>
       <button class="btn" id="sheet-save">Save</button>`);
     $('#sheet-save').addEventListener('click', async () => {
       const pin = askPin();
       if (pin === null) return;
+      const capRaw = $('#edit-cap').value;
       try {
         await apiMethod('/api/rules/' + rule.id, 'PUT', {
           amount: Number($('#edit-amount').value),
           points: Number($('#edit-points').value),
+          weeklyCap: capRaw === '' ? null : Number(capRaw),
           pin,
         });
         closeSheet();
@@ -283,6 +299,8 @@ document.addEventListener('click', async (ev) => {
         <label>Workout
           <select id="sheet-rule">${state.rules.map((r) => `<option value="${r.id}">${esc(r.name)} — ${r.amount} ${r.basis === 'minutes' ? 'min' : 'x'} = ${r.points} pts</option>`).join('')}</select>
         </label>
+        <div class="hint">${state.rules.map((r) => esc(capUsageLine(kid.id, r))).join('<br>')}</div>
+        <p class="hint">Weekly caps reset Friday at 7:00 PM.</p>
         <label>How many? <input id="sheet-qty" type="number" min="1"></label>
         <button class="btn" id="sheet-save">Log it</button>`);
       $('#sheet-save').addEventListener('click', async () => {
@@ -294,7 +312,9 @@ document.addEventListener('click', async (ev) => {
           });
           closeSheet();
           renderAll();
-          toast(`+${res.points} points for ${kid.name}!`);
+          toast(res.capped
+            ? `+${res.points} points for ${kid.name} — weekly cap reached for that workout.`
+            : `+${res.points} points for ${kid.name}!`);
         } catch (e) { toast(e.message); }
       });
     } else if (kind === 'convert') {

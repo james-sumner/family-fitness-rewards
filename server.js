@@ -32,6 +32,23 @@ function loadData() {
     loaded.settings.bonusPoints = { daily: 5, weekly: 15, monthly: 30 };
   }
   if (!loaded.settledPeriods) loaded.settledPeriods = {};
+  // Weekly per-workout points caps: a rule's weeklyCap is null (= no cap).
+  if (Array.isArray(loaded.rules)) {
+    for (const rule of loaded.rules) {
+      if (rule.weeklyCap === undefined) rule.weeklyCap = null;
+    }
+  }
+  // Earn entries recorded before ruleId was stored: match them to their
+  // rule by name when exactly one rule has that name. Unmatched entries
+  // keep no ruleId and simply don't count toward any cap.
+  if (Array.isArray(loaded.entries)) {
+    for (const e of loaded.entries) {
+      if (e.type === 'earn' && e.ruleId == null) {
+        const matches = (loaded.rules || []).filter((r) => r.name === e.label);
+        if (matches.length === 1) e.ruleId = matches[0].id;
+      }
+    }
+  }
   fs.writeFileSync(DATA_FILE, JSON.stringify(loaded, null, 2));
   return loaded;
 }
@@ -46,8 +63,8 @@ function nextEntryId() { return data.nextEntryId++; }
 function nextKidId() { return data.nextKidId++; }
 function nextRuleId() { return data.nextRuleId++; }
 
-function addEntry(kidId, type, label, points, minutes, note) {
-  data.entries.unshift({
+function addEntry(kidId, type, label, points, minutes, note, ruleId) {
+  const entry = {
     id: nextEntryId(),
     kidId,
     type, // earn | convert | spend | adjust | rollover | bonus
@@ -56,7 +73,11 @@ function addEntry(kidId, type, label, points, minutes, note) {
     minutes,
     note: note || '',
     at: new Date().toISOString(),
-  });
+  };
+  // Only workout-earned entries carry a ruleId; it is what the weekly
+  // per-workout cap totals are computed from.
+  if (ruleId != null) entry.ruleId = ruleId;
+  data.entries.unshift(entry);
   // Keep history bounded.
   if (data.entries.length > 500) data.entries.length = 500;
 }
@@ -254,18 +275,45 @@ function periodLabel(period) {
   return `${fmtWhen.format(new Date(period.start))} → ${fmtWhen.format(new Date(period.end))}`;
 }
 
-// Points EARNED (logged workouts only) per kid in [start, end).
-// Adjustments, conversions, spending, rollovers and bonuses never count.
+// Points EARNED per kid in [start, end): logged workouts ('earn') plus
+// parent adjustments ('adjust'), which add or subtract points in the
+// period their timestamp falls in. Conversions, spending, rollovers and
+// winner bonuses never count — a bonus for winning a past period must not
+// inflate the current period's standings.
 function earnedTotals(start, end) {
   const totals = new Map();
   for (const e of data.entries) {
-    if (e.type !== 'earn') continue;
+    if (e.type !== 'earn' && e.type !== 'adjust') continue;
     const at = new Date(e.at).getTime();
     if (at >= start && at < end) {
       totals.set(e.kidId, (totals.get(e.kidId) || 0) + e.points);
     }
   }
   return totals;
+}
+
+// Points one kid earned from one workout rule in [start, end).
+// Only logged workouts count (type 'earn' entries that record the rule).
+function earnedForRule(kidId, ruleId, start, end) {
+  let total = 0;
+  for (const e of data.entries) {
+    if (e.type !== 'earn' || e.kidId !== kidId || e.ruleId !== ruleId) continue;
+    const at = new Date(e.at).getTime();
+    if (at >= start && at < end) total += e.points;
+  }
+  return total;
+}
+
+// Parse a weekly points cap from a request body: blank / null / missing
+// means no cap; anything else must be a non-negative integer. Throws on
+// invalid input (the caller turns it into a 400).
+function parseWeeklyCap(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const cap = Number(raw);
+  if (!Number.isFinite(cap) || cap < 0 || Math.floor(cap) !== cap) {
+    throw new Error('Weekly cap must be a whole number, 0 or more, or blank for no cap.');
+  }
+  return cap;
 }
 
 function settlePeriod(period) {
@@ -388,6 +436,20 @@ function findKid(id) { return data.kids.find((k) => k.id === Number(id)); }
 function findRule(id) { return data.rules.find((r) => r.id === Number(id)); }
 
 function publicState() {
+  // Points each kid has earned per capped rule in the current weekly
+  // period (Friday 7 PM → Friday 7 PM) — what the Earn points sheet shows.
+  // Only rules with a cap and kids who used some of it appear.
+  const week = periodContaining('weekly', Date.now());
+  const capUsage = {};
+  for (const kid of data.kids) {
+    const perRule = {};
+    for (const rule of data.rules) {
+      if (rule.weeklyCap == null) continue;
+      const used = earnedForRule(kid.id, rule.id, week.start, week.end);
+      if (used > 0) perRule[rule.id] = used;
+    }
+    if (Object.keys(perRule).length) capUsage[kid.id] = perRule;
+  }
   return {
     kids: data.kids,
     rules: data.rules,
@@ -397,6 +459,7 @@ function publicState() {
     },
     entries: data.entries,
     weekStart: currentWeekKey(),
+    capUsage,
     leaderboard: {
       daily: leaderboardFor('daily'),
       weekly: leaderboardFor('weekly'),
@@ -424,11 +487,31 @@ app.post('/api/log-points', (req, res) => {
   if (points <= 0) {
     return res.status(400).json({ error: 'That is not enough to earn a point yet.' });
   }
-  kid.pointsBalance += points;
+  // Weekly per-workout cap: the cap week is the same Friday 7 PM →
+  // Friday 7 PM window as the weekly leaderboard period. Award partial
+  // points up to the cap; reject when nothing is left of it.
+  let awarded = points;
+  let capped = false;
+  if (rule.weeklyCap != null) {
+    const week = periodContaining('weekly', Date.now());
+    const used = earnedForRule(kid.id, rule.id, week.start, week.end);
+    const remaining = rule.weeklyCap - used;
+    if (remaining <= 0) {
+      return res.status(400).json({
+        error: `Weekly cap reached for ${rule.name} (${rule.weeklyCap} pts/week).`,
+      });
+    }
+    if (points > remaining) {
+      awarded = remaining;
+      capped = true;
+    }
+  }
+  kid.pointsBalance += awarded;
   const unit = rule.basis === 'minutes' ? 'min' : 'x';
-  addEntry(kid.id, 'earn', rule.name, points, 0, `${qty} ${unit} → +${points} pts`);
+  addEntry(kid.id, 'earn', rule.name, awarded, 0,
+    `${qty} ${unit} → +${awarded} pts${capped ? ' (weekly cap)' : ''}`, rule.id);
   save();
-  res.json({ ok: true, points, state: publicState() });
+  res.json({ ok: true, points: awarded, capped, state: publicState() });
 });
 
 // Kid action: convert points to banked screen minutes, 1 point = 1 minute.
@@ -533,7 +616,13 @@ app.post('/api/rules', (req, res) => {
   if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(points) || points <= 0) {
     return res.status(400).json({ error: 'Amount and points must be greater than 0.' });
   }
-  const rule = { id: nextRuleId(), name, basis, amount, points };
+  let weeklyCap;
+  try {
+    weeklyCap = parseWeeklyCap(req.body.weeklyCap);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  const rule = { id: nextRuleId(), name, basis, amount, points, weeklyCap };
   data.rules.push(rule);
   save();
   res.json({ ok: true, state: publicState() });
@@ -550,6 +639,13 @@ app.put('/api/rules/:id', (req, res) => {
   }
   if (Number.isFinite(Number(req.body.points)) && Number(req.body.points) > 0) {
     rule.points = Number(req.body.points);
+  }
+  if ('weeklyCap' in req.body) {
+    try {
+      rule.weeklyCap = parseWeeklyCap(req.body.weeklyCap);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
   }
   save();
   res.json({ ok: true, state: publicState() });
@@ -655,6 +751,11 @@ app.post('/api/settings/pin', (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`Family Fitness Rewards running at http://${HOST || 'localhost'}:${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, HOST, () => {
+    console.log(`Family Fitness Rewards running at http://${HOST || 'localhost'}:${PORT}`);
+  });
+}
+
+// Exported so tests can call the period logic directly without a server.
+module.exports = { periodContaining };

@@ -49,6 +49,8 @@
       </label>
       <label>Amount <input id="new-rule-amount" type="number" min="1" value="10"></label>
       <label>Points earned <input id="new-rule-points" type="number" min="1" value="5"></label>
+      <label>Weekly points cap <input id="new-rule-cap" type="number" min="0" placeholder="Blank = no cap"></label>
+      <p class="hint">A cap limits how many points a kid can earn from this workout each week (Friday 7:00 PM to Friday 7:00 PM). Leave blank for no limit.</p>
       <button id="save-rule-btn" class="btn">Save rule</button>
       <button id="cancel-rule-btn" class="btn ghost">Cancel</button>
     </div>
@@ -62,7 +64,7 @@
 
   <section id="tab-leaderboard" class="panel">
     <h2>Leaderboard</h2>
-    <p class="hint">Points earned from workouts only — parent adjustments, screen-time buys, and bonuses don't count. Periods end at 7:00 PM (Chicago time).</p>
+    <p class="hint">Points earned from workouts, plus parent adjustments. Winner bonuses and screen-time buys don't count. Periods end at 7:00 PM (Chicago time).</p>
     <div id="pending-ties"></div>
     <div id="lb-daily"></div>
     <div id="lb-weekly"></div>
