@@ -9,11 +9,12 @@
 <body>
 <header class="banner">
   <h1>🏃 Family Fitness Rewards</h1>
-  <p class="tagline">Exercise earns points. <strong>1 point = 1 minute of screen time.</strong></p>
+  <p class="tagline">Exercise earns points. <strong>Spend them in the Exchange.</strong></p>
 </header>
 
 <nav class="tabs" role="tablist">
   <button class="tab active" data-tab="family" role="tab">Family</button>
+  <button class="tab" data-tab="exchange" role="tab">Exchange</button>
   <button class="tab" data-tab="workouts" role="tab">Workouts</button>
   <button class="tab" data-tab="activity" role="tab">Activity</button>
   <button class="tab" data-tab="leaderboard" role="tab">Leaderboard</button>
@@ -30,6 +31,26 @@
       <label>Card color <input id="new-kid-color" type="color" value="#3b82f6"></label>
       <button id="save-kid-btn" class="btn">Save kid</button>
       <button id="cancel-kid-btn" class="btn ghost">Cancel</button>
+    </div>
+  </section>
+
+  <section id="tab-exchange" class="panel">
+    <h2>Exchange</h2>
+    <p class="hint">Spend points on things — or earn an automatic weekly reward by hitting its points goal by Friday 7:00 PM.</p>
+    <label>Buying as
+      <select id="exchange-kid"></select>
+    </label>
+    <div id="exchange-list"></div>
+    <button id="add-item-btn" class="btn secondary">+ Add an exchange item</button>
+    <div id="add-item-form" class="card form hidden">
+      <h3>Add an exchange item</h3>
+      <label>Name <input id="new-item-name" type="text" placeholder="e.g. Movie night"></label>
+      <label>Cost (points) <input id="new-item-cost" type="number" min="1" value="10"></label>
+      <label>Screen-time minutes <input id="new-item-minutes" type="number" min="1" placeholder="Blank = a thing, not screen time"></label>
+      <label>Automatic weekly reward — minimum points earned <input id="new-item-threshold" type="number" min="1" placeholder="Blank = not automatic"></label>
+      <p class="hint">Minutes: if the item is screen time, buying it banks those minutes. Leave blank for a toy, treat, or outing. Automatic reward: if a kid earns at least this many points in the week (Friday 7:00 PM to Friday 7:00 PM), they get this item free at the week's close without spending points.</p>
+      <button id="save-item-btn" class="btn">Save item</button>
+      <button id="cancel-item-btn" class="btn ghost">Cancel</button>
     </div>
   </section>
 
@@ -64,7 +85,7 @@
 
   <section id="tab-leaderboard" class="panel">
     <h2>Leaderboard</h2>
-    <p class="hint">Points earned from workouts, plus parent adjustments. Winner bonuses and screen-time buys don't count. Periods end at 7:00 PM (Chicago time).</p>
+    <p class="hint">Points earned from workouts, plus parent adjustments. Winner bonuses, exchange purchases, and screen-time spending don't count. Periods end at 7:00 PM (Chicago time).</p>
     <div id="pending-ties"></div>
     <div id="lb-daily"></div>
     <div id="lb-weekly"></div>

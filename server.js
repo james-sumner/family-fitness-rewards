@@ -1,5 +1,5 @@
 // Family Fitness Rewards — standalone self-hosted server.
-// Kids earn points with exercise; 1 point buys 1 minute of screen time.
+// Kids earn points with exercise and spend them in the Exchange.
 // Data lives in data.json (created from seed.json on first start).
 // No build step, no native dependencies: just `npm install && npm start`.
 
@@ -60,6 +60,14 @@ function loadData() {
       }
     }
   }
+  // Exchange items: the shop kids spend points in. Auto-reward grants
+  // are recorded so each kid gets each automatic reward once per week.
+  if (!Array.isArray(loaded.exchangeItems)) loaded.exchangeItems = [];
+  if (!loaded.nextExchangeItemId) {
+    loaded.nextExchangeItemId = (loaded.exchangeItems || [])
+      .reduce((m, i) => Math.max(m, i.id || 0), 0) + 1;
+  }
+  if (!loaded.grantedRewards) loaded.grantedRewards = {};
   fs.writeFileSync(DATA_FILE, JSON.stringify(loaded, null, 2));
   return loaded;
 }
@@ -73,12 +81,14 @@ function save() {
 function nextEntryId() { return data.nextEntryId++; }
 function nextKidId() { return data.nextKidId++; }
 function nextRuleId() { return data.nextRuleId++; }
+function nextExchangeItemId() { return data.nextExchangeItemId++; }
 
 function addEntry(kidId, type, label, points, minutes, note, ruleId) {
   const entry = {
     id: nextEntryId(),
     kidId,
-    type, // earn | convert | spend | adjust | rollover | bonus
+    type, // earn | adjust | spend | rollover | bonus | purchase | reward
+    // (older files may also hold 'convert' entries from before the Exchange)
     label,
     points,
     minutes,
@@ -288,9 +298,10 @@ function periodLabel(period) {
 
 // Points EARNED per kid in [start, end): logged workouts ('earn') plus
 // parent adjustments ('adjust'), which add or subtract points in the
-// period their timestamp falls in. Conversions, spending, rollovers and
-// winner bonuses never count — a bonus for winning a past period must not
-// inflate the current period's standings.
+// period their timestamp falls in. Purchases, rewards, spending,
+// rollovers and winner bonuses never count — a bonus for winning a past
+// period must not inflate the current period's standings. This is also
+// the basis for automatic weekly rewards.
 function earnedTotals(start, end) {
   const totals = new Map();
   for (const e of data.entries) {
@@ -431,9 +442,44 @@ function pendingTies() {
     });
 }
 
+// Automatic weekly rewards: at the close of each week (Friday 7 PM),
+// every kid who earned at least an item's autoThreshold points that week
+// gets the item free — no points spent. Granted exactly once per kid per
+// item per week; the grant record in data.json is the guard, so restarts
+// can't double-grant. Looks back 8 weeks to catch weeks that ended while
+// the server was off. A kid who already bought the same item that week
+// still gets the auto grant — they earned it.
+function maybeGrantAutoRewards() {
+  const now = Date.now();
+  let changed = false;
+  let period = lastCompletedPeriod('weekly', now);
+  for (let i = 0; i < 8 && period; i++) {
+    const totals = earnedTotals(period.start, period.end);
+    for (const item of data.exchangeItems) {
+      // An automatic reward must have been configured when the week closed.
+      if (item.autoThreshold == null || period.end <= item.rewardConfiguredAt) continue;
+      for (const kid of data.kids) {
+        const earned = totals.get(kid.id) || 0;
+        if (earned < item.autoThreshold) continue;
+        const key = `${period.key}|${item.id}|${kid.id}`;
+        if (data.grantedRewards[key]) continue;
+        data.grantedRewards[key] = true;
+        const mins = item.minutes || 0;
+        if (mins) kid.balanceMinutes += mins;
+        addEntry(kid.id, 'reward', `Weekly reward: ${item.name}`, 0, mins,
+          `Earned ${earned} pts in ${periodLabel(period)} (needed ${item.autoThreshold}) — free, no points spent.`);
+        changed = true;
+      }
+    }
+    period = lastCompletedPeriod('weekly', period.start);
+  }
+  if (changed) save();
+}
+
 maybeRollover();
 maybeSettleBonuses();
-app.use('/api', (req, res, next) => { maybeRollover(); maybeSettleBonuses(); next(); });
+maybeGrantAutoRewards();
+app.use('/api', (req, res, next) => { maybeRollover(); maybeSettleBonuses(); maybeGrantAutoRewards(); next(); });
 
 // ------------------------------------------------------------- helpers ----
 
@@ -461,9 +507,16 @@ function publicState() {
     }
     if (Object.keys(perRule).length) capUsage[kid.id] = perRule;
   }
+  // Points each kid earned in the current weekly period — what the
+  // Exchange tab shows as progress toward automatic weekly rewards.
+  const weeklyTotals = earnedTotals(week.start, week.end);
+  const weeklyEarned = {};
+  for (const [kidId, pts] of weeklyTotals) weeklyEarned[kidId] = pts;
   return {
     kids: data.kids,
     rules: data.rules,
+    exchangeItems: data.exchangeItems,
+    weeklyEarned,
     settings: {
       rolloverCapPoints: data.settings.rolloverCapPoints,
       bonusPoints: data.settings.bonusPoints,
@@ -528,25 +581,6 @@ app.post('/api/log-points', (req, res) => {
     `${qty} ${unit} → +${awarded} pts${mult !== 1 ? ` (${mult}× multiplier)` : ''}${capped ? ' (weekly cap)' : ''}`, rule.id);
   save();
   res.json({ ok: true, points: awarded, capped, state: publicState() });
-});
-
-// Kid action: convert points to banked screen minutes, 1 point = 1 minute.
-app.post('/api/convert', (req, res) => {
-  const kid = findKid(req.body.kidId);
-  const minutes = Math.floor(Number(req.body.minutes));
-  if (!kid) return res.status(404).json({ error: 'Kid not found.' });
-  if (!Number.isFinite(minutes) || minutes <= 0) {
-    return res.status(400).json({ error: 'Enter minutes greater than 0.' });
-  }
-  if (minutes > kid.pointsBalance) {
-    return res.status(400).json({ error: `Only ${kid.pointsBalance} points available.` });
-  }
-  kid.pointsBalance -= minutes;
-  kid.balanceMinutes += minutes;
-  addEntry(kid.id, 'convert', 'Bought screen time', -minutes, minutes,
-    `${minutes} pts → ${minutes} min banked`);
-  save();
-  res.json({ ok: true, state: publicState() });
 });
 
 // Kid action: spend banked screen time by the minute.
@@ -680,6 +714,101 @@ app.delete('/api/rules/:id', (req, res) => {
   const rule = findRule(req.params.id);
   if (!rule) return res.status(404).json({ error: 'Rule not found.' });
   data.rules = data.rules.filter((r) => r.id !== rule.id);
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
+// ------------------------------------------------------- exchange ----
+// Exchange items: the shop kids spend points in. minutes blank/null = a
+// thing, treat, or outing the parent fulfills; a number = screen-time
+// minutes the purchase banks. autoThreshold blank/null = not an
+// automatic reward; a number = the weekly earned-points minimum that
+// grants this item free at the week's close (Friday 7 PM).
+function parseOptionalWhole(raw, min, label) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const v = Number(raw);
+  if (!Number.isFinite(v) || Math.floor(v) !== v || v < min) {
+    throw new Error(`${label} must be a whole number, ${min} or more, or blank.`);
+  }
+  return v;
+}
+
+// Validate a full item body (POST and PUT both send every field).
+// Throws on invalid input (the caller turns it into a 400).
+function parseExchangeItemBody(body) {
+  const name = String(body.name || '').trim();
+  if (!name) throw new Error('Enter an item name.');
+  const cost = Number(body.costPoints);
+  if (!Number.isFinite(cost) || Math.floor(cost) !== cost || cost < 1) {
+    throw new Error('Cost must be a whole number of points, 1 or more.');
+  }
+  return {
+    name,
+    costPoints: cost,
+    minutes: parseOptionalWhole(body.minutes, 1, 'Screen-time minutes'),
+    autoThreshold: parseOptionalWhole(body.autoThreshold, 1, 'Automatic reward threshold'),
+  };
+}
+
+function findExchangeItem(id) {
+  return (data.exchangeItems || []).find((i) => i.id === Number(id));
+}
+
+// Parent actions: manage exchange items.
+app.post('/api/exchange/items', (req, res) => {
+  if (!requirePin(req, res)) return;
+  let fields;
+  try { fields = parseExchangeItemBody(req.body); } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  const item = { id: nextExchangeItemId(), ...fields, rewardConfiguredAt: Date.now() };
+  data.exchangeItems.push(item);
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
+app.put('/api/exchange/items/:id', (req, res) => {
+  if (!requirePin(req, res)) return;
+  const item = findExchangeItem(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Item not found.' });
+  let fields;
+  try { fields = parseExchangeItemBody(req.body); } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (item.autoThreshold !== fields.autoThreshold || item.minutes !== fields.minutes) {
+    item.rewardConfiguredAt = Date.now();
+  }
+  Object.assign(item, fields);
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
+app.delete('/api/exchange/items/:id', (req, res) => {
+  if (!requirePin(req, res)) return;
+  const item = findExchangeItem(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Item not found.' });
+  data.exchangeItems = data.exchangeItems.filter((i) => i.id !== item.id);
+  // Past purchase/reward entries that name this item stay in history.
+  save();
+  res.json({ ok: true, state: publicState() });
+});
+
+// Kid action: buy an exchange item with points. No PIN — kids buy.
+app.post('/api/exchange/buy', (req, res) => {
+  const kid = findKid(req.body.kidId);
+  const item = findExchangeItem(req.body.itemId);
+  if (!kid) return res.status(404).json({ error: 'Kid not found.' });
+  if (!item) return res.status(404).json({ error: 'Item not found.' });
+  if (kid.pointsBalance < item.costPoints) {
+    return res.status(400).json({
+      error: `Not enough points — ${item.name} costs ${item.costPoints} pts, ${kid.name} has ${kid.pointsBalance}.`,
+    });
+  }
+  kid.pointsBalance -= item.costPoints;
+  const mins = item.minutes || 0;
+  if (mins) kid.balanceMinutes += mins;
+  addEntry(kid.id, 'purchase', `Bought: ${item.name}`, -item.costPoints, mins,
+    `${item.costPoints} pts${mins ? ` — banked ${mins} min screen time` : ''}`);
   save();
   res.json({ ok: true, state: publicState() });
 });

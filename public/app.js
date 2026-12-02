@@ -75,7 +75,6 @@ function renderFamily() {
       ${(k.pointsMultiplier || 1) !== 1 ? `<div class="hint">${esc(String(k.pointsMultiplier))}× points on workouts</div>` : ''}
       <div class="row">
         <button class="btn" data-act="earn" data-kid="${k.id}">Earn points</button>
-        <button class="btn" data-act="convert" data-kid="${k.id}">Buy screen time</button>
         <button class="btn" data-act="spend" data-kid="${k.id}">Spend time</button>
         <button class="btn ghost" data-act="adjust" data-kid="${k.id}">Parent adjust</button>
         <button class="btn ghost" data-act="edit-kid" data-kid="${k.id}">Edit</button>
@@ -151,6 +150,66 @@ $('#save-rule-btn').addEventListener('click', async () => {
     $('#add-rule-form').classList.add('hidden');
     renderAll();
     toast('Rule added.');
+  } catch (e) { toast(e.message); }
+});
+
+// --------------------------------------------------------- exchange ----
+
+let exchangeKidId = null;
+
+function renderExchange() {
+  const items = state.exchangeItems || [];
+  if ((exchangeKidId == null || !state.kids.some((k) => k.id === exchangeKidId)) && state.kids.length) {
+    exchangeKidId = state.kids[0].id;
+  }
+  const buyer = state.kids.find((k) => k.id === exchangeKidId);
+  $('#exchange-kid').innerHTML = state.kids.map((k) => `
+    <option value="${k.id}" ${k.id === exchangeKidId ? 'selected' : ''}>${esc(k.name)} (${k.pointsBalance} pts)</option>`).join('');
+  $('#exchange-list').innerHTML = items.length ? items.map((item) => {
+    const mins = item.minutes
+      ? `<div class="meta">Banks ${item.minutes} min screen time</div>` : '';
+    const auto = item.autoThreshold != null
+      ? `<div class="meta">🎁 Free if you earn ${item.autoThreshold}+ pts this week${buyer ? ` — ${esc(buyer.name)} has earned ${state.weeklyEarned?.[buyer.id] || 0}` : ''}</div>` : '';
+    return `<div class="card rule">
+      <div><strong>${esc(item.name)}</strong><div class="meta">${item.costPoints} pts</div>${mins}${auto}</div>
+      <div class="row">
+        <button class="btn" data-buy-item="${item.id}">Buy</button>
+        <button class="btn ghost" data-edit-item="${item.id}">Edit</button>
+        <button class="btn ghost" data-del-item="${item.id}">Delete</button>
+      </div>
+    </div>`;
+  }).join('') : '<p class="hint">No items yet — a parent can add the first one below.</p>';
+}
+
+$('#exchange-kid').addEventListener('change', (ev) => {
+  exchangeKidId = Number(ev.target.value);
+  renderExchange();
+});
+
+$('#add-item-btn').addEventListener('click', () => {
+  $('#add-item-form').classList.remove('hidden');
+});
+$('#cancel-item-btn').addEventListener('click', () => {
+  $('#add-item-form').classList.add('hidden');
+});
+$('#save-item-btn').addEventListener('click', async () => {
+  const pin = askPin();
+  if (pin === null) return;
+  try {
+    await api('/api/exchange/items', {
+      name: $('#new-item-name').value,
+      costPoints: Number($('#new-item-cost').value),
+      minutes: $('#new-item-minutes').value === '' ? null : Number($('#new-item-minutes').value),
+      autoThreshold: $('#new-item-threshold').value === '' ? null : Number($('#new-item-threshold').value),
+      pin,
+    });
+    $('#new-item-name').value = '';
+    $('#new-item-cost').value = 10;
+    $('#new-item-minutes').value = '';
+    $('#new-item-threshold').value = '';
+    $('#add-item-form').classList.add('hidden');
+    renderAll();
+    toast('Item added.');
   } catch (e) { toast(e.message); }
 });
 
@@ -254,6 +313,56 @@ document.addEventListener('click', async (ev) => {
     renderActivity();
     return;
   }
+  const buyItem = ev.target.closest('[data-buy-item]');
+  if (buyItem) {
+    const buyer = state.kids.find((k) => k.id === exchangeKidId);
+    if (!buyer) { toast('Pick who is buying first.'); return; }
+    try {
+      await api('/api/exchange/buy', { kidId: buyer.id, itemId: Number(buyItem.dataset.buyItem) });
+      renderAll();
+      toast(`${buyer.name} bought it!`);
+    } catch (e) { toast(e.message); }
+    return;
+  }
+  const delItem = ev.target.closest('[data-del-item]');
+  if (delItem) {
+    if (!window.confirm('Are you sure you want to delete this exchange item? Past purchases of it stay in history.')) return;
+    const pin = askPin();
+    if (pin === null) return;
+    try {
+      await apiMethod('/api/exchange/items/' + delItem.dataset.delItem, 'DELETE', { pin });
+      renderAll();
+      toast('Item deleted.');
+    } catch (e) { toast(e.message); }
+    return;
+  }
+  const editItem = ev.target.closest('[data-edit-item]');
+  if (editItem) {
+    const item = (state.exchangeItems || []).find((i) => i.id === Number(editItem.dataset.editItem));
+    openSheet('Edit item: ' + item.name, `
+      <label>Name <input id="edit-item-name" type="text" value="${esc(item.name)}"></label>
+      <label>Cost (points) <input id="edit-item-cost" type="number" min="1" value="${item.costPoints}"></label>
+      <label>Screen-time minutes <input id="edit-item-minutes" type="number" min="1" placeholder="Blank = a thing, not screen time" value="${item.minutes == null ? '' : item.minutes}"></label>
+      <label>Automatic weekly reward — minimum points earned <input id="edit-item-threshold" type="number" min="1" placeholder="Blank = not automatic" value="${item.autoThreshold == null ? '' : item.autoThreshold}"></label>
+      <button class="btn" id="sheet-save">Save</button>`);
+    $('#sheet-save').addEventListener('click', async () => {
+      const pin = askPin();
+      if (pin === null) return;
+      try {
+        await apiMethod('/api/exchange/items/' + item.id, 'PUT', {
+          name: $('#edit-item-name').value,
+          costPoints: Number($('#edit-item-cost').value),
+          minutes: $('#edit-item-minutes').value === '' ? null : Number($('#edit-item-minutes').value),
+          autoThreshold: $('#edit-item-threshold').value === '' ? null : Number($('#edit-item-threshold').value),
+          pin,
+        });
+        closeSheet();
+        renderAll();
+        toast('Item updated.');
+      } catch (e) { toast(e.message); }
+    });
+    return;
+  }
   const delRule = ev.target.closest('[data-del-rule]');
   if (delRule) {
     const pin = askPin();
@@ -321,19 +430,6 @@ document.addEventListener('click', async (ev) => {
             : `+${res.points} points for ${kid.name}!`);
         } catch (e) { toast(e.message); }
       });
-    } else if (kind === 'convert') {
-      openSheet(`Buy screen time — ${kid.name}`, `
-        <p class="hint">${kid.pointsBalance} points available. 1 point = 1 minute.</p>
-        <label>Minutes <input id="sheet-min" type="number" min="1" max="${kid.pointsBalance}"></label>
-        <button class="btn" id="sheet-save">Convert</button>`);
-      $('#sheet-save').addEventListener('click', async () => {
-        try {
-          await api('/api/convert', { kidId, minutes: Number($('#sheet-min').value) });
-          closeSheet();
-          renderAll();
-          toast('Screen time banked.');
-        } catch (e) { toast(e.message); }
-      });
     } else if (kind === 'spend') {
       openSheet(`Spend screen time — ${kid.name}`, `
         <p class="hint">${kid.balanceMinutes} banked minutes available.</p>
@@ -373,7 +469,7 @@ document.addEventListener('click', async (ev) => {
         <label>Name <input id="sheet-name" type="text" value="${esc(kid.name)}"></label>
         <label>Card color <input id="sheet-color" type="color" value="${esc(kid.color)}"></label>
         <label>Points multiplier <input id="sheet-mult" type="number" min="0.1" step="0.1" value="${mult}"></label>
-        <p class="hint">A multiplier above 1 helps a younger kid keep up: at 2×, a 5-point workout earns 10 points. It applies only to workouts — not to parent adjustments, bonuses, or screen-time buys.</p>
+        <p class="hint">A multiplier above 1 helps a younger kid keep up: at 2×, a 5-point workout earns 10 points. It applies only to workouts — not to parent adjustments, bonuses, or exchange purchases.</p>
         <button class="btn" id="sheet-save">Save</button>`);
       $('#sheet-save').addEventListener('click', async () => {
         const pin = askPin();
@@ -467,6 +563,7 @@ $('#sheet').addEventListener('click', (ev) => {
 
 function renderAll() {
   renderFamily();
+  renderExchange();
   renderWorkouts();
   renderActivity();
   renderLeaderboard();

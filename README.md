@@ -1,8 +1,10 @@
 # Family Fitness Rewards
 
-Kids earn points with exercise. Points buy screen time — **1 point = 1 minute**.
+Kids earn points with exercise and spend them in the **Exchange** — a shop
+of things, treats, outings, and screen time, stocked by a parent.
 
-- **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points, buy screen time, and spend it. Each card also has Edit (parent PIN required) for the kid's name, card color, and points multiplier.
+- **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points and spend banked time. Each card also has Parent adjust and Edit (parent PIN required) for the kid's name, card color, and points multiplier.
+- **Exchange tab** — the shop. Pick who is buying, then buy any item with points. A parent adds, edits, and deletes items there (PIN required).
 - **Workouts tab** — manage the points rules (how much each workout is worth, and each workout's weekly points cap). To log a workout, use the Earn points button on a kid's card in the Family tab.
 - **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points/minutes.
 - **Leaderboard tab** — who earned the most points in each period, plus the last period's winner.
@@ -11,9 +13,45 @@ Kids earn points with exercise. Points buy screen time — **1 point = 1 minute*
 ## The points model
 
 Everything earns points — by reps or by minutes, depending on the exercise.
-Points are the only currency that buys screen time, at 1 point per minute.
-Logging is pro-rata: 10 push-ups on the "20 push-ups = 5 points" rule earns
-3 points (rounded to the nearest point).
+Points are spent in the Exchange (see below). Logging is pro-rata:
+10 push-ups on the "20 push-ups = 5 points" rule earns 3 points (rounded
+to the nearest point).
+
+## The Exchange
+
+The Exchange replaces the old points-for-minutes trade: there is no
+default way to turn points into screen time. If the family wants screen
+time, a parent adds it as an exchange item like anything else.
+
+Each item has a **name**, a **cost in points** (whole points, 1 or more),
+an optional **screen-time minutes** (blank = a thing, treat, or outing the
+parent fulfills; a number = buying it banks those minutes), and an
+optional **automatic weekly reward threshold**. The list starts empty — a
+parent adds everything, including screen time if they want it. Adding,
+editing, and deleting items all require the parent PIN. Deleting an item
+does not delete past purchases or rewards of it — history stays.
+
+To buy, pick the kid in the "Buying as" selector and press Buy. The cost
+comes out of their points balance and the purchase is recorded in Activity.
+If they can't afford it, the app says so: "Not enough points — Movie night
+costs 15 pts, Philip has 12." A screen-time item banks its minutes, which
+the kid then spends with the Spend time button on their card, as before.
+
+### Automatic weekly rewards
+
+An item with a threshold is an automatic weekly reward: any kid who
+**earns** at least that many points in the week (Friday 7:00 PM → next
+Friday 7:00 PM, America/Chicago) gets the item free at the week's close,
+without spending any points. Earned means the same basis as the
+leaderboard — logged workouts plus parent adjustments; winner bonuses,
+purchases, rewards, spending, and rollovers don't count. The grant is
+recorded in Activity as a reward entry, and a screen-time reward banks its
+minutes. Each kid gets each automatic reward at most once per week, and a
+kid who already bought the same item that week still gets the grant — they
+earned it. Grants are settled the first time the server sees a week has
+ended, looking back 8 weeks, so weeks that ended while the server was off
+are still granted on the next start. The Exchange tab shows each kid's
+progress toward each threshold for the current week.
 
 ## Per-kid points multipliers
 
@@ -21,7 +59,7 @@ Each kid has a points multiplier (default 1×), editable on their card
 behind the parent PIN — decimals like 1.5 are allowed. It applies only to
 points earned from workouts: at 2×, a 5-point workout earns 10 points, and
 the Activity entry notes "(2× multiplier)". It never applies to parent
-adjustments (exact manual grants), winner bonuses, conversions, or spending.
+adjustments (exact manual grants), winner bonuses, exchange purchases, or spending.
 The leaderboard needs no special handling — entries record the multiplied
 points, so standings reflect multipliers automatically. The weekly
 per-workout cap counts post-multiplier points, so a 2× kid reaches a points
@@ -52,7 +90,7 @@ Workouts tab shows its cap.
 The Leaderboard ranks kids by points **earned from workouts, plus parent
 adjustments,** in each period. A positive adjustment adds points and a
 negative one subtracts them, in the period the adjustment was made.
-Screen-time buys, spending, rollovers, and winner bonuses never count —
+Exchange purchases, spending, rollovers, and winner bonuses never count —
 a bonus for winning a past period must not inflate the current period's
 standings. All periods end at 7:00 PM America/Chicago time:
 
@@ -90,10 +128,10 @@ once per week.
 ## Parent PIN
 
 Parent actions — adjusting a kid's balance, adding/editing/deleting workout
-rules, adding/removing kids, changing the rollover cap, changing the bonus
-amounts, deleting an activity entry, and picking a tie winner — require
-the parent PIN. Changing the PIN requires entering the current PIN
-first; a wrong current PIN is rejected.
+rules, adding/editing/deleting exchange items, adding/removing kids,
+changing the rollover cap, changing the bonus amounts, deleting an activity
+entry, and picking a tie winner — require the parent PIN. Changing the PIN
+requires entering the current PIN first; a wrong current PIN is rejected.
 
 **Default PIN: `4892`.** Change it in the Settings tab after your first login.
 
