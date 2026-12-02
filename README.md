@@ -3,10 +3,10 @@
 Kids earn points with exercise and spend them in the **Exchange** — a shop
 of things, treats, outings, and screen time, stocked by a parent.
 
-- **Family tab** — each kid's points balance and banked screen minutes, with buttons to earn points and spend banked time. Each card also has Parent adjust and Edit (parent PIN required) for the kid's name, card color, and points multiplier.
-- **Exchange tab** — the shop. Pick who is buying, then buy any item with points. A parent adds, edits, and deletes items there (PIN required).
+- **Family tab** — each kid's points balance, with buttons to earn points and spend points. Each card also shows the automatic weekly rewards the kid has earned this week (pending until the Friday 7:00 PM close, or granted), and has Parent adjust and Edit (parent PIN required) for the kid's name, card color, and points multiplier.
+- **Exchange tab** — the shop. Pick who is buying, then buy any item with points. Items the selected kid can't afford show a greyed-out Buy button with how many more points they need. A parent adds, edits, and deletes items there (PIN required).
 - **Workouts tab** — manage the points rules (how much each workout is worth, and each workout's weekly points cap). To log a workout, use the Earn points button on a kid's card in the Family tab.
-- **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points/minutes.
+- **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points.
 - **Leaderboard tab** — who earned the most points in each period, plus the last period's winner.
 - **Settings tab** — parent settings: the use-it-or-lose-it rollover cap, winner bonus amounts, and the parent PIN.
 
@@ -19,23 +19,37 @@ to the nearest point).
 
 ## The Exchange
 
-The Exchange replaces the old points-for-minutes trade: there is no
-default way to turn points into screen time. If the family wants screen
-time, a parent adds it as an exchange item like anything else.
+Points are spent only in the Exchange, on plain items: each item is a
+**name** and a **cost in points** (whole points, 1 or more), plus an
+optional **automatic weekly reward threshold**. The parent fulfills an item
+when a kid buys it. There are no banked screen minutes anywhere in the
+app — if the family wants screen time, a parent adds it as an exchange
+item like anything else. The list starts empty — a parent adds everything.
+Adding, editing, and deleting items all require the parent PIN. Deleting an
+item does not delete past purchases or rewards of it — history stays.
 
-Each item has a **name**, a **cost in points** (whole points, 1 or more),
-an optional **screen-time minutes** (blank = a thing, treat, or outing the
-parent fulfills; a number = buying it banks those minutes), and an
-optional **automatic weekly reward threshold**. The list starts empty — a
-parent adds everything, including screen time if they want it. Adding,
-editing, and deleting items all require the parent PIN. Deleting an item
-does not delete past purchases or rewards of it — history stays.
+To buy, pick the kid in the "Buying as" selector and press Buy — or use the
+Spend points button on a kid's card, which lists every item for that kid
+with the same affordability check. The cost comes out of their points
+balance and the purchase is recorded in Activity. If they can't afford an
+item, its Buy button is greyed out with how many more points they need
+("Need 3 more points") instead of failing on click; the server still
+validates every purchase as a backstop ("Not enough points — Movie night
+costs 15 pts, Philip has 12.").
 
-To buy, pick the kid in the "Buying as" selector and press Buy. The cost
-comes out of their points balance and the purchase is recorded in Activity.
-If they can't afford it, the app says so: "Not enough points — Movie night
-costs 15 pts, Philip has 12." A screen-time item banks its minutes, which
-the kid then spends with the Spend time button on their card, as before.
+### One-time migration: screen-time points restored
+
+When this version first starts against a data file from before the
+removal, it restores every point ever spent on screen time back to
+unspent points, and drops banked minutes entirely. Per kid, the refund is
+the points from old `convert` entries (the old points→minutes trade) plus
+the points from `purchase` entries that banked minutes; plain-thing
+purchases are not refunded. The refund is added to the kid's points
+balance and recorded as one `migration` entry ("Screen-time points
+restored") so the history shows what happened. The migration runs exactly
+once (a flag in `data.json` guards it) and never edits or deletes the old
+history entries. The refund is not earned points, so it does not count
+toward the leaderboard or automatic weekly rewards.
 
 ### Automatic weekly rewards
 
@@ -45,13 +59,16 @@ Friday 7:00 PM, America/Chicago) gets the item free at the week's close,
 without spending any points. Earned means the same basis as the
 leaderboard — logged workouts plus parent adjustments; winner bonuses,
 purchases, rewards, spending, and rollovers don't count. The grant is
-recorded in Activity as a reward entry, and a screen-time reward banks its
-minutes. Each kid gets each automatic reward at most once per week, and a
+recorded in Activity as a reward entry. Each kid gets each automatic
+reward at most once per week, and a
 kid who already bought the same item that week still gets the grant — they
 earned it. Grants are settled the first time the server sees a week has
 ended, looking back 8 weeks, so weeks that ended while the server was off
 are still granted on the next start. The Exchange tab shows each kid's
-progress toward each threshold for the current week.
+progress toward each threshold for the current week, and each kid's card
+on the Family tab shows the rewards they have earned this week — "Earned
+this week: Movie night — granted Friday 7:00 PM" while the week is still
+open, and "Movie night — granted!" once it has been granted.
 
 ## Per-kid points multipliers
 
@@ -59,7 +76,7 @@ Each kid has a points multiplier (default 1×), editable on their card
 behind the parent PIN — decimals like 1.5 are allowed. It applies only to
 points earned from workouts: at 2×, a 5-point workout earns 10 points, and
 the Activity entry notes "(2× multiplier)". It never applies to parent
-adjustments (exact manual grants), winner bonuses, exchange purchases, or spending.
+adjustments (exact manual grants), winner bonuses, or exchange purchases.
 The leaderboard needs no special handling — entries record the multiplied
 points, so standings reflect multipliers automatically. The weekly
 per-workout cap counts post-multiplier points, so a 2× kid reaches a points
@@ -80,7 +97,7 @@ a 5-point log earns 3), and the entry notes "(weekly cap)". Once the cap is
 reached, further logs of that workout earn nothing until the week resets,
 and the app says so: "Weekly cap reached for Push-ups (20 pts/week)." Other
 workouts and other kids are unaffected, and only workout-earned points count
-toward a cap — parent adjustments, screen-time buys, spending, rollovers,
+toward a cap — parent adjustments, exchange purchases, rollovers,
 and bonuses never do. The Earn points sheet shows each rule's usage for that
 kid ("Push-ups — 12/20 pts this week" or "No cap"), and each rule card in the
 Workouts tab shows its cap.
@@ -90,7 +107,7 @@ Workouts tab shows its cap.
 The Leaderboard ranks kids by points **earned from workouts, plus parent
 adjustments,** in each period. A positive adjustment adds points and a
 negative one subtracts them, in the period the adjustment was made.
-Exchange purchases, spending, rollovers, and winner bonuses never count —
+Exchange purchases, rollovers, and winner bonuses never count —
 a bonus for winning a past period must not inflate the current period's
 standings. All periods end at 7:00 PM America/Chicago time:
 
@@ -121,9 +138,8 @@ no bonus until a parent picks.
 The rollover cap is blank by default: points roll over forever. Set a number
 and each kid keeps only that many points when a new week starts on Sunday
 (America/Chicago time); the excess expires and is shown in Activity as a
-rollover entry. Banked screen time is never capped. The trim is applied
-automatically the first time the server sees a new week, and never more than
-once per week.
+rollover entry. The trim is applied automatically the first time the
+server sees a new week, and never more than once per week.
 
 ## Parent PIN
 

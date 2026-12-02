@@ -46,9 +46,8 @@
       <h3>Add an exchange item</h3>
       <label>Name <input id="new-item-name" type="text" placeholder="e.g. Movie night"></label>
       <label>Cost (points) <input id="new-item-cost" type="number" min="1" value="10"></label>
-      <label>Screen-time minutes <input id="new-item-minutes" type="number" min="1" placeholder="Blank = a thing, not screen time"></label>
       <label>Automatic weekly reward — minimum points earned <input id="new-item-threshold" type="number" min="1" placeholder="Blank = not automatic"></label>
-      <p class="hint">Minutes: if the item is screen time, buying it banks those minutes. Leave blank for a toy, treat, or outing. Automatic reward: if a kid earns at least this many points in the week (Friday 7:00 PM to Friday 7:00 PM), they get this item free at the week's close without spending points.</p>
+      <p class="hint">An item is just a name and a point cost — the parent fulfills it when a kid buys it. If the family wants screen time, add it as an item like anything else. Automatic reward: if a kid earns at least this many points in the week (Friday 7:00 PM to Friday 7:00 PM), they get this item free at the week's close without spending points.</p>
       <button id="save-item-btn" class="btn">Save item</button>
       <button id="cancel-item-btn" class="btn ghost">Cancel</button>
     </div>
@@ -85,7 +84,7 @@
 
   <section id="tab-leaderboard" class="panel">
     <h2>Leaderboard</h2>
-    <p class="hint">Points earned from workouts, plus parent adjustments. Winner bonuses, exchange purchases, and screen-time spending don't count. Periods end at 7:00 PM (Chicago time).</p>
+    <p class="hint">Points earned from workouts, plus parent adjustments. Winner bonuses and exchange purchases don't count. Periods end at 7:00 PM (Chicago time).</p>
     <div id="pending-ties"></div>
     <div id="lb-daily"></div>
     <div id="lb-weekly"></div>
@@ -108,7 +107,7 @@
       <label>Rollover cap (points kept each new week)
         <input id="rollover-cap" type="number" min="0" placeholder="Blank = keep everything">
       </label>
-      <p class="hint">Leave blank and points roll over forever. Set a number and each kid keeps only that many points when a new week starts on Sunday — the rest expires. Banked screen time is never capped.</p>
+      <p class="hint">Leave blank and points roll over forever. Set a number and each kid keeps only that many points when a new week starts on Sunday — the rest expires.</p>
       <button id="save-cap-btn" class="btn">Save rollover setting</button>
     </div>
     <div class="card">

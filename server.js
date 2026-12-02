@@ -19,6 +19,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------------------------------------------------------------- data ----
 
+function isLegacyScreenTimePurchase(entry) {
+  return entry.type === 'convert' || (entry.type === 'purchase' && entry.minutes > 0);
+}
+
 function loadData() {
   let loaded;
   if (fs.existsSync(DATA_FILE)) {
@@ -68,6 +72,51 @@ function loadData() {
       .reduce((m, i) => Math.max(m, i.id || 0), 0) + 1;
   }
   if (!loaded.grantedRewards) loaded.grantedRewards = {};
+  // One-time removal of banked screen minutes: every point ever spent
+  // on screen time comes back as unspent points. Refund per kid =
+  // points from old 'convert' entries (the points→minutes trade) plus
+  // points from 'purchase' entries that banked minutes (minutes > 0).
+  // Plain-thing purchases, rollovers, spends, bonuses, adjustments and
+  // rewards are NOT refunded. Runs exactly once — the flag below is the
+  // guard — and history entries themselves are never edited or deleted.
+  if (!loaded.settings.screenTimePointsRestored) {
+    if (!Number.isFinite(loaded.nextEntryId)) {
+      loaded.nextEntryId = (loaded.entries || [])
+        .reduce((m, e) => Math.max(m, e.id || 0), 0) + 1;
+    }
+    if (Array.isArray(loaded.entries) && Array.isArray(loaded.kids)) {
+      for (const kid of loaded.kids) {
+        let refund = 0;
+        for (const e of loaded.entries) {
+          if (e.kidId !== kid.id) continue;
+          if (isLegacyScreenTimePurchase(e)) {
+            refund += -(e.points || 0);
+          }
+        }
+        // Drop the banked-minutes field from the kid record entirely.
+        delete kid.balanceMinutes;
+        if (refund > 0) {
+          kid.pointsBalance = (kid.pointsBalance || 0) + refund;
+          loaded.entries.unshift({
+            id: loaded.nextEntryId++,
+            kidId: kid.id,
+            type: 'migration',
+            label: 'Screen-time points restored',
+            points: refund,
+            minutes: 0,
+            note: 'Banked screen minutes were removed — points spent on screen time were returned as unspent points.',
+            at: new Date().toISOString(),
+          });
+        }
+      }
+    }
+    // Strip the minutes field from any stored exchange items: items are
+    // plain purchases now (name, cost, auto-reward threshold only).
+    if (Array.isArray(loaded.exchangeItems)) {
+      for (const item of loaded.exchangeItems) delete item.minutes;
+    }
+    loaded.settings.screenTimePointsRestored = true;
+  }
   fs.writeFileSync(DATA_FILE, JSON.stringify(loaded, null, 2));
   return loaded;
 }
@@ -87,8 +136,9 @@ function addEntry(kidId, type, label, points, minutes, note, ruleId) {
   const entry = {
     id: nextEntryId(),
     kidId,
-    type, // earn | adjust | spend | rollover | bonus | purchase | reward
-    // (older files may also hold 'convert' entries from before the Exchange)
+    type, // earn | adjust | rollover | bonus | purchase | reward | migration
+    // (older files may also hold 'convert' and 'spend' entries from
+    // before banked screen minutes were removed; those are history only)
     label,
     points,
     minutes,
@@ -125,9 +175,8 @@ function currentWeekKey() {
 }
 
 // Use-it-or-lose-it: when a new week starts and a cap is set, each kid
-// keeps only that many points. Banked screen time is never capped.
-// Runs at most once per week; setting a cap mid-week starts the clock
-// from the current week (no immediate trim).
+// keeps only that many points. Runs at most once per week; setting a
+// cap mid-week starts the clock from the current week (no immediate trim).
 function maybeRollover() {
   const week = currentWeekKey();
   const cap = data.settings.rolloverCapPoints;
@@ -456,7 +505,6 @@ function maybeGrantAutoRewards() {
   for (let i = 0; i < 8 && period; i++) {
     const totals = earnedTotals(period.start, period.end);
     for (const item of data.exchangeItems) {
-      // An automatic reward must have been configured when the week closed.
       if (item.autoThreshold == null || period.end <= item.rewardConfiguredAt) continue;
       for (const kid of data.kids) {
         const earned = totals.get(kid.id) || 0;
@@ -464,9 +512,7 @@ function maybeGrantAutoRewards() {
         const key = `${period.key}|${item.id}|${kid.id}`;
         if (data.grantedRewards[key]) continue;
         data.grantedRewards[key] = true;
-        const mins = item.minutes || 0;
-        if (mins) kid.balanceMinutes += mins;
-        addEntry(kid.id, 'reward', `Weekly reward: ${item.name}`, 0, mins,
+        addEntry(kid.id, 'reward', `Weekly reward: ${item.name}`, 0, 0,
           `Earned ${earned} pts in ${periodLabel(period)} (needed ${item.autoThreshold}) — free, no points spent.`);
         changed = true;
       }
@@ -512,11 +558,32 @@ function publicState() {
   const weeklyTotals = earnedTotals(week.start, week.end);
   const weeklyEarned = {};
   for (const [kidId, pts] of weeklyTotals) weeklyEarned[kidId] = pts;
+  // Show awards from the week that just closed alongside this week's progress.
+  const previousWeek = lastCompletedPeriod('weekly', Date.now());
+  const autoRewards = {};
+  for (const kid of data.kids) {
+    const earned = weeklyTotals.get(kid.id) || 0;
+    const list = [];
+    for (const item of data.exchangeItems) {
+      const previousGrantKey = `${previousWeek.key}|${item.id}|${kid.id}`;
+      if (data.grantedRewards[previousGrantKey]) {
+        list.push({ itemId: item.id, name: item.name, status: 'granted' });
+      }
+      if (item.autoThreshold != null && earned >= item.autoThreshold) {
+        list.push({
+          itemId: item.id, name: item.name, threshold: item.autoThreshold,
+          earned, status: 'pending',
+        });
+      }
+    }
+    if (list.length) autoRewards[kid.id] = list;
+  }
   return {
     kids: data.kids,
     rules: data.rules,
     exchangeItems: data.exchangeItems,
     weeklyEarned,
+    autoRewards,
     settings: {
       rolloverCapPoints: data.settings.rolloverCapPoints,
       bonusPoints: data.settings.bonusPoints,
@@ -549,7 +616,7 @@ app.post('/api/log-points', (req, res) => {
   }
   // Per-kid points multiplier: younger kids earn more per workout (2×
   // turns a 5-point workout into 10). Applies only here — never to parent
-  // adjustments, bonuses, conversions, or spending.
+  // adjustments, bonuses, or exchange purchases.
   const mult = Number.isFinite(kid.pointsMultiplier) && kid.pointsMultiplier > 0
     ? kid.pointsMultiplier : 1;
   const points = Math.round((qty / rule.amount) * rule.points * mult);
@@ -583,23 +650,6 @@ app.post('/api/log-points', (req, res) => {
   res.json({ ok: true, points: awarded, capped, state: publicState() });
 });
 
-// Kid action: spend banked screen time by the minute.
-app.post('/api/spend', (req, res) => {
-  const kid = findKid(req.body.kidId);
-  const minutes = Math.floor(Number(req.body.minutes));
-  if (!kid) return res.status(404).json({ error: 'Kid not found.' });
-  if (!Number.isFinite(minutes) || minutes <= 0) {
-    return res.status(400).json({ error: 'Enter minutes greater than 0.' });
-  }
-  if (minutes > kid.balanceMinutes) {
-    return res.status(400).json({ error: `Only ${kid.balanceMinutes} banked minutes available.` });
-  }
-  kid.balanceMinutes -= minutes;
-  addEntry(kid.id, 'spend', 'Screen time used', 0, -minutes, `${minutes} min watched`);
-  save();
-  res.json({ ok: true, state: publicState() });
-});
-
 // Parent action: manually adjust a kid's points balance.
 app.post('/api/adjust-balance', (req, res) => {
   if (!requirePin(req, res)) return;
@@ -628,7 +678,6 @@ app.post('/api/kids', (req, res) => {
     name,
     color: String(req.body.color || '#3b82f6'),
     pointsBalance: 0,
-    balanceMinutes: 0,
     pointsMultiplier: 1,
   };
   data.kids.push(kid);
@@ -719,11 +768,12 @@ app.delete('/api/rules/:id', (req, res) => {
 });
 
 // ------------------------------------------------------- exchange ----
-// Exchange items: the shop kids spend points in. minutes blank/null = a
-// thing, treat, or outing the parent fulfills; a number = screen-time
-// minutes the purchase banks. autoThreshold blank/null = not an
-// automatic reward; a number = the weekly earned-points minimum that
-// grants this item free at the week's close (Friday 7 PM).
+// Exchange items: the shop kids spend points in. Items are plain
+// purchases — a name and a point cost, fulfilled by the parent. If the
+// family wants screen time, it is added as an item like anything else.
+// autoThreshold blank/null = not an automatic reward; a number = the
+// weekly earned-points minimum that grants this item free at the week's
+// close (Friday 7 PM).
 function parseOptionalWhole(raw, min, label) {
   if (raw === null || raw === undefined || raw === '') return null;
   const v = Number(raw);
@@ -745,7 +795,6 @@ function parseExchangeItemBody(body) {
   return {
     name,
     costPoints: cost,
-    minutes: parseOptionalWhole(body.minutes, 1, 'Screen-time minutes'),
     autoThreshold: parseOptionalWhole(body.autoThreshold, 1, 'Automatic reward threshold'),
   };
 }
@@ -775,9 +824,7 @@ app.put('/api/exchange/items/:id', (req, res) => {
   try { fields = parseExchangeItemBody(req.body); } catch (e) {
     return res.status(400).json({ error: e.message });
   }
-  if (item.autoThreshold !== fields.autoThreshold || item.minutes !== fields.minutes) {
-    item.rewardConfiguredAt = Date.now();
-  }
+  if (item.autoThreshold !== fields.autoThreshold) item.rewardConfiguredAt = Date.now();
   Object.assign(item, fields);
   save();
   res.json({ ok: true, state: publicState() });
@@ -805,10 +852,8 @@ app.post('/api/exchange/buy', (req, res) => {
     });
   }
   kid.pointsBalance -= item.costPoints;
-  const mins = item.minutes || 0;
-  if (mins) kid.balanceMinutes += mins;
-  addEntry(kid.id, 'purchase', `Bought: ${item.name}`, -item.costPoints, mins,
-    `${item.costPoints} pts${mins ? ` — banked ${mins} min screen time` : ''}`);
+  addEntry(kid.id, 'purchase', `Bought: ${item.name}`, -item.costPoints, 0,
+    `${item.costPoints} pts`);
   save();
   res.json({ ok: true, state: publicState() });
 });
@@ -832,21 +877,25 @@ app.post('/api/settings/rollover', (req, res) => {
 });
 
 // Parent action: delete one activity entry. Reverses its effect on the
-// kid's balances (points and banked minutes). Refused if the points or
-// minutes have already been used and reversing would go below zero.
+// kid's points balance. Refused if the points have already been used and
+// reversing would take the balance below zero. (Older history entries
+// may still carry a minutes value from before banked screen minutes
+// were removed; minutes are never reversed — only points.)
 app.delete('/api/entries/:id', (req, res) => {
   if (!requirePin(req, res)) return;
   const entry = data.entries.find((e) => e.id === Number(req.params.id));
   if (!entry) return res.status(404).json({ error: 'Activity not found.' });
+  if (entry.type === 'migration' || isLegacyScreenTimePurchase(entry)) {
+    return res.status(400).json({ error: 'Screen-time refund history cannot be deleted.' });
+  }
   const kid = findKid(entry.kidId);
   if (!kid) return res.status(404).json({ error: 'Kid not found.' });
-  if (kid.pointsBalance - entry.points < 0 || kid.balanceMinutes - entry.minutes < 0) {
+  if (kid.pointsBalance - entry.points < 0) {
     return res.status(400).json({
-      error: 'That activity can’t be deleted — its points or minutes have already been used.',
+      error: 'That activity can’t be deleted — its points have already been used.',
     });
   }
   kid.pointsBalance -= entry.points;
-  kid.balanceMinutes -= entry.minutes;
   data.entries = data.entries.filter((e) => e.id !== entry.id);
   save();
   res.json({ ok: true, state: publicState() });

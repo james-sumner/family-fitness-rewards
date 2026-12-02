@@ -71,15 +71,24 @@ function renderFamily() {
     <div class="card kid-card" style="--c:${esc(k.color)}">
       <h3>${esc(k.name)}</h3>
       <div class="big">${k.pointsBalance} <small>points</small></div>
-      <div class="big">${k.balanceMinutes} <small>banked screen min</small></div>
       ${(k.pointsMultiplier || 1) !== 1 ? `<div class="hint">${esc(String(k.pointsMultiplier))}× points on workouts</div>` : ''}
+      ${earnedRewardsHtml(k)}
       <div class="row">
         <button class="btn" data-act="earn" data-kid="${k.id}">Earn points</button>
-        <button class="btn" data-act="spend" data-kid="${k.id}">Spend time</button>
+        <button class="btn" data-act="spend-points" data-kid="${k.id}">Spend points</button>
         <button class="btn ghost" data-act="adjust" data-kid="${k.id}">Parent adjust</button>
         <button class="btn ghost" data-act="edit-kid" data-kid="${k.id}">Edit</button>
       </div>
     </div>`).join('');
+}
+
+// Automatic weekly rewards this kid has earned this week. Pending ones
+// are granted at the Friday 7:00 PM close; granted ones are already theirs.
+function earnedRewardsHtml(kid) {
+  const list = (state.autoRewards && state.autoRewards[kid.id]) || [];
+  return list.map((r) => r.status === 'granted'
+    ? `<div class="hint">⭐ ${esc(r.name)} — granted!</div>`
+    : `<div class="hint">⭐ Earned this week: ${esc(r.name)} — granted Friday 7:00 PM</div>`).join('');
 }
 
 $('#add-kid-btn').addEventListener('click', () => {
@@ -166,19 +175,51 @@ function renderExchange() {
   $('#exchange-kid').innerHTML = state.kids.map((k) => `
     <option value="${k.id}" ${k.id === exchangeKidId ? 'selected' : ''}>${esc(k.name)} (${k.pointsBalance} pts)</option>`).join('');
   $('#exchange-list').innerHTML = items.length ? items.map((item) => {
-    const mins = item.minutes
-      ? `<div class="meta">Banks ${item.minutes} min screen time</div>` : '';
     const auto = item.autoThreshold != null
       ? `<div class="meta">🎁 Free if you earn ${item.autoThreshold}+ pts this week${buyer ? ` — ${esc(buyer.name)} has earned ${state.weeklyEarned?.[buyer.id] || 0}` : ''}</div>` : '';
+    // Items the selected kid can't afford show a greyed-out Buy button
+    // and how many more points they need, instead of failing on click.
+    const buyBtn = !buyer
+      ? `<button class="btn" disabled>Buy</button><span class="hint">Add a kid first.</span>`
+      : buyer.pointsBalance >= item.costPoints
+        ? `<button class="btn" data-buy-item="${item.id}">Buy</button>`
+        : `<button class="btn" disabled>Buy</button><span class="hint">Need ${item.costPoints - buyer.pointsBalance} more point${item.costPoints - buyer.pointsBalance === 1 ? '' : 's'}</span>`;
     return `<div class="card rule">
-      <div><strong>${esc(item.name)}</strong><div class="meta">${item.costPoints} pts</div>${mins}${auto}</div>
+      <div><strong>${esc(item.name)}</strong><div class="meta">${item.costPoints} pts</div>${auto}</div>
       <div class="row">
-        <button class="btn" data-buy-item="${item.id}">Buy</button>
+        ${buyBtn}
         <button class="btn ghost" data-edit-item="${item.id}">Edit</button>
         <button class="btn ghost" data-del-item="${item.id}">Delete</button>
       </div>
     </div>`;
   }).join('') : '<p class="hint">No items yet — a parent can add the first one below.</p>';
+}
+
+// "Spend points" sheet: every exchange item for one kid, with a working
+// Buy button when they can afford it and a greyed-out one with "Need X
+// more points" when they can't.
+function spendPointsSheetHtml(kid) {
+  const items = state.exchangeItems || [];
+  const rows = items.length ? items.map((item) => {
+    const afford = kid.pointsBalance >= item.costPoints;
+    const need = item.costPoints - kid.pointsBalance;
+    const auto = item.autoThreshold != null ? `<div class="meta">🎁 Free if you earn ${item.autoThreshold}+ pts this week</div>` : '';
+    return `<div class="card rule">
+      <div><strong>${esc(item.name)}</strong><div class="meta">${item.costPoints} pts</div>${auto}</div>
+      <div class="row">
+        ${afford
+          ? `<button class="btn" data-spend-buy="${item.id}" data-kid="${kid.id}">Buy</button>`
+          : `<button class="btn" disabled>Buy</button><span class="hint">Need ${need} more point${need === 1 ? '' : 's'}</span>`}
+      </div>
+    </div>`;
+  }).join('') : '<p class="hint">No items yet — a parent can add some on the Exchange tab.</p>';
+  return `<p class="hint">${esc(kid.name)} has ${kid.pointsBalance} points.</p>${rows}`;
+}
+
+function openSpendPointsSheet(kidId) {
+  const kid = state.kids.find((k) => k.id === kidId);
+  if (!kid) return;
+  openSheet(`Spend points — ${kid.name}`, spendPointsSheetHtml(kid));
 }
 
 $('#exchange-kid').addEventListener('change', (ev) => {
@@ -199,13 +240,11 @@ $('#save-item-btn').addEventListener('click', async () => {
     await api('/api/exchange/items', {
       name: $('#new-item-name').value,
       costPoints: Number($('#new-item-cost').value),
-      minutes: $('#new-item-minutes').value === '' ? null : Number($('#new-item-minutes').value),
       autoThreshold: $('#new-item-threshold').value === '' ? null : Number($('#new-item-threshold').value),
       pin,
     });
     $('#new-item-name').value = '';
     $('#new-item-cost').value = 10;
-    $('#new-item-minutes').value = '';
     $('#new-item-threshold').value = '';
     $('#add-item-form').classList.add('hidden');
     renderAll();
@@ -228,7 +267,7 @@ function renderActivity() {
     return `<li><strong>${esc(kidName(e.kidId))}</strong> — ${esc(e.label)} ${pts} ${mins}
       ${e.note ? `<div class="hint">${esc(e.note)}</div>` : ''}
       <div class="when">${new Date(e.at).toLocaleString()}</div>
-      <button class="btn ghost" data-del-entry="${e.id}">Delete</button></li>`;
+      ${e.type === 'migration' || e.type === 'convert' || (e.type === 'purchase' && e.minutes > 0) ? '' : `<button class="btn ghost" data-del-entry="${e.id}">Delete</button>`}</li>`;
   }).join('') : '<li class="hint">No activity yet.</li>';
 }
 
@@ -294,7 +333,7 @@ document.addEventListener('click', async (ev) => {
   }
   const delEntry = ev.target.closest('[data-del-entry]');
   if (delEntry) {
-    if (!window.confirm('Are you sure you want to delete this activity? This will undo its points and minutes.')) return;
+    if (!window.confirm('Are you sure you want to delete this activity? This will undo its points.')) return;
     const pin = askPin();
     if (pin === null) return;
     try {
@@ -324,6 +363,18 @@ document.addEventListener('click', async (ev) => {
     } catch (e) { toast(e.message); }
     return;
   }
+  const spendBuy = ev.target.closest('[data-spend-buy]');
+  if (spendBuy) {
+    const kidId = Number(spendBuy.dataset.kid);
+    const item = (state.exchangeItems || []).find((i) => i.id === Number(spendBuy.dataset.spendBuy));
+    try {
+      await api('/api/exchange/buy', { kidId, itemId: Number(spendBuy.dataset.spendBuy) });
+      renderAll();
+      openSpendPointsSheet(kidId); // refresh the sheet: new balance, new affordability
+      toast(`${kidName(kidId)} bought ${item ? item.name : 'it'}!`);
+    } catch (e) { toast(e.message); }
+    return;
+  }
   const delItem = ev.target.closest('[data-del-item]');
   if (delItem) {
     if (!window.confirm('Are you sure you want to delete this exchange item? Past purchases of it stay in history.')) return;
@@ -342,7 +393,6 @@ document.addEventListener('click', async (ev) => {
     openSheet('Edit item: ' + item.name, `
       <label>Name <input id="edit-item-name" type="text" value="${esc(item.name)}"></label>
       <label>Cost (points) <input id="edit-item-cost" type="number" min="1" value="${item.costPoints}"></label>
-      <label>Screen-time minutes <input id="edit-item-minutes" type="number" min="1" placeholder="Blank = a thing, not screen time" value="${item.minutes == null ? '' : item.minutes}"></label>
       <label>Automatic weekly reward — minimum points earned <input id="edit-item-threshold" type="number" min="1" placeholder="Blank = not automatic" value="${item.autoThreshold == null ? '' : item.autoThreshold}"></label>
       <button class="btn" id="sheet-save">Save</button>`);
     $('#sheet-save').addEventListener('click', async () => {
@@ -352,7 +402,6 @@ document.addEventListener('click', async (ev) => {
         await apiMethod('/api/exchange/items/' + item.id, 'PUT', {
           name: $('#edit-item-name').value,
           costPoints: Number($('#edit-item-cost').value),
-          minutes: $('#edit-item-minutes').value === '' ? null : Number($('#edit-item-minutes').value),
           autoThreshold: $('#edit-item-threshold').value === '' ? null : Number($('#edit-item-threshold').value),
           pin,
         });
@@ -430,19 +479,8 @@ document.addEventListener('click', async (ev) => {
             : `+${res.points} points for ${kid.name}!`);
         } catch (e) { toast(e.message); }
       });
-    } else if (kind === 'spend') {
-      openSheet(`Spend screen time — ${kid.name}`, `
-        <p class="hint">${kid.balanceMinutes} banked minutes available.</p>
-        <label>Minutes <input id="sheet-min" type="number" min="1" max="${kid.balanceMinutes}"></label>
-        <button class="btn" id="sheet-save">Spend</button>`);
-      $('#sheet-save').addEventListener('click', async () => {
-        try {
-          await api('/api/spend', { kidId, minutes: Number($('#sheet-min').value) });
-          closeSheet();
-          renderAll();
-          toast('Enjoy!');
-        } catch (e) { toast(e.message); }
-      });
+    } else if (kind === 'spend-points') {
+      openSpendPointsSheet(kidId);
     } else if (kind === 'adjust') {
       openSheet(`Parent adjustment — ${kid.name}`, `
         <label>Points (+ or −) <input id="sheet-delta" type="number"></label>
