@@ -479,7 +479,7 @@ document.addEventListener('click', async (ev) => {
         <label>Name <input id="sheet-name" type="text" value="${esc(kid.name)}"></label>
         <label>Card color <input id="sheet-color" type="color" value="${esc(kid.color)}"></label>
         <label>Points multiplier <input id="sheet-mult" type="number" min="0.1" step="0.1" value="${mult}"></label>
-        <p class="hint">A multiplier above 1 helps a younger kid keep up: at 2×, a 5-point workout earns 10 points. It applies only to workouts — not to parent adjustments, bonuses, or exchange purchases.</p>
+        <p class="hint">A multiplier above 1 helps a younger kid keep up: at 2×, a 5-point workout earns 10 points. It applies only to workouts — not to parent adjustments, bonuses, or exchange purchases — and it never counts on the leaderboard, which uses base points.</p>
         <button class="btn" id="sheet-save">Save</button>`);
       $('#sheet-save').addEventListener('click', async () => {
         const pin = askPin();

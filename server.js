@@ -64,6 +64,31 @@ function loadData() {
       }
     }
   }
+  // Leaderboard basis: 'earn' entries now carry basePoints — the points
+  // before the kid's multiplier — and the leaderboard, winner bonuses,
+  // ties, and automatic weekly rewards all count base points, so a
+  // multiplier boosts what a kid can spend but never their ranking.
+  // Backfill entries logged before basePoints existed: multipliers only
+  // shipped Dec 1, 2026, so entries before then were never multiplied
+  // and keep their points as base. Entries since then are divided by
+  // the kid's current multiplier. This estimates historical base points
+  // and only affects period totals, never balances:
+  // e.points and pointsBalance are untouched.
+  const MULTIPLIER_LAUNCH = Date.parse('2026-12-01T06:00:00Z'); // Dec 1, 00:00 Chicago
+  if (Array.isArray(loaded.entries)) {
+    for (const e of loaded.entries) {
+      if (e.type !== 'earn' || e.basePoints != null) continue;
+      const at = Date.parse(e.at);
+      if (!Number.isFinite(at) || at < MULTIPLIER_LAUNCH) {
+        e.basePoints = e.points;
+      } else {
+        const kid = (loaded.kids || []).find((k) => k.id === e.kidId);
+        const mult = kid && Number.isFinite(kid.pointsMultiplier) && kid.pointsMultiplier > 0
+          ? kid.pointsMultiplier : 1;
+        e.basePoints = Math.round(e.points / mult);
+      }
+    }
+  }
   // Exchange items: the shop kids spend points in. Auto-reward grants
   // are recorded so each kid gets each automatic reward once per week.
   if (!Array.isArray(loaded.exchangeItems)) loaded.exchangeItems = [];
@@ -132,7 +157,7 @@ function nextKidId() { return data.nextKidId++; }
 function nextRuleId() { return data.nextRuleId++; }
 function nextExchangeItemId() { return data.nextExchangeItemId++; }
 
-function addEntry(kidId, type, label, points, minutes, note, ruleId) {
+function addEntry(kidId, type, label, points, minutes, note, ruleId, basePoints) {
   const entry = {
     id: nextEntryId(),
     kidId,
@@ -148,6 +173,9 @@ function addEntry(kidId, type, label, points, minutes, note, ruleId) {
   // Only workout-earned entries carry a ruleId; it is what the weekly
   // per-workout cap totals are computed from.
   if (ruleId != null) entry.ruleId = ruleId;
+  // Base points (before the kid's multiplier) on workout entries: the
+  // leaderboard counts these, not the multiplied points.
+  if (basePoints != null) entry.basePoints = basePoints;
   data.entries.unshift(entry);
   // Keep history bounded.
   if (data.entries.length > 500) data.entries.length = 500;
@@ -349,15 +377,19 @@ function periodLabel(period) {
 // parent adjustments ('adjust'), which add or subtract points in the
 // period their timestamp falls in. Purchases, rewards, spending,
 // rollovers and winner bonuses never count — a bonus for winning a past
-// period must not inflate the current period's standings. This is also
-// the basis for automatic weekly rewards.
+// period must not inflate the current period's standings. Workouts count
+// at their BASE points (before the kid's multiplier), so a multiplier
+// boosts the balance but never the leaderboard. Parent adjustments are
+// never multiplied, so they count at face value. This is also the basis
+// for automatic weekly rewards and the weekly-earned progress display.
 function earnedTotals(start, end) {
   const totals = new Map();
   for (const e of data.entries) {
     if (e.type !== 'earn' && e.type !== 'adjust') continue;
     const at = new Date(e.at).getTime();
     if (at >= start && at < end) {
-      totals.set(e.kidId, (totals.get(e.kidId) || 0) + e.points);
+      const pts = e.type === 'earn' ? (e.basePoints ?? e.points) : e.points;
+      totals.set(e.kidId, (totals.get(e.kidId) || 0) + pts);
     }
   }
   return totals;
@@ -616,10 +648,14 @@ app.post('/api/log-points', (req, res) => {
   }
   // Per-kid points multiplier: younger kids earn more per workout (2×
   // turns a 5-point workout into 10). Applies only here — never to parent
-  // adjustments, bonuses, or exchange purchases.
+  // adjustments, bonuses, or exchange purchases, and never to the
+  // leaderboard: the entry also records basePoints (before the
+  // multiplier), which is what the leaderboard counts.
   const mult = Number.isFinite(kid.pointsMultiplier) && kid.pointsMultiplier > 0
     ? kid.pointsMultiplier : 1;
-  const points = Math.round((qty / rule.amount) * rule.points * mult);
+  const rawBase = (qty / rule.amount) * rule.points;
+  const basePoints = Math.round(rawBase);
+  const points = Math.round(rawBase * mult);
   if (points <= 0) {
     return res.status(400).json({ error: 'That is not enough to earn a point yet.' });
   }
@@ -643,9 +679,12 @@ app.post('/api/log-points', (req, res) => {
     }
   }
   kid.pointsBalance += awarded;
+  // A capped award is truncated in multiplied points, so its base value
+  // is the awarded amount divided back by the multiplier.
+  const baseAwarded = capped ? Math.round(awarded / mult) : basePoints;
   const unit = rule.basis === 'minutes' ? 'min' : 'x';
   addEntry(kid.id, 'earn', rule.name, awarded, 0,
-    `${qty} ${unit} → +${awarded} pts${mult !== 1 ? ` (${mult}× multiplier)` : ''}${capped ? ' (weekly cap)' : ''}`, rule.id);
+    `${qty} ${unit} → +${awarded} pts${mult !== 1 ? ` (${mult}× multiplier; ${baseAwarded} base pts)` : ''}${capped ? ' (weekly cap)' : ''}`, rule.id, baseAwarded);
   save();
   res.json({ ok: true, points: awarded, capped, state: publicState() });
 });
