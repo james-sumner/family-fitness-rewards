@@ -435,8 +435,14 @@ document.addEventListener('click', async (ev) => {
         </label>
         <div class="hint">${state.rules.map((r) => esc(capUsageLine(kid.id, r))).join('<br>')}</div>
         <p class="hint">Weekly caps reset Friday at 7:00 PM.</p>
-        <label>How many? <input id="sheet-qty" type="number" min="1"></label>
+        <label><span id="sheet-qty-label">Enter number of reps</span> <input id="sheet-qty" type="number" min="1"></label>
         <button class="btn" id="sheet-save">Log it</button>`);
+      const updateQtyLabel = () => {
+        const rule = state.rules.find((r) => r.id === Number($('#sheet-rule').value));
+        $('#sheet-qty-label').textContent = rule && rule.basis === 'minutes' ? 'Enter number of minutes' : 'Enter number of reps';
+      };
+      $('#sheet-rule').addEventListener('change', updateQtyLabel);
+      updateQtyLabel();
       $('#sheet-save').addEventListener('click', async () => {
         try {
           const res = await api('/api/log-points', {
