@@ -399,6 +399,12 @@ document.addEventListener('click', async (ev) => {
   if (editRule) {
     const rule = state.rules.find((r) => r.id === Number(editRule.dataset.editRule));
     openSheet('Edit rule: ' + rule.name, `
+      <label>Earn by
+        <select id="edit-basis">
+          <option value="count"${rule.basis === 'minutes' ? '' : ' selected'}>Count (reps)</option>
+          <option value="minutes"${rule.basis === 'minutes' ? ' selected' : ''}>Minutes</option>
+        </select>
+      </label>
       <label>Amount <input id="edit-amount" type="number" min="1" value="${rule.amount}"></label>
       <label>Points <input id="edit-points" type="number" min="1" value="${rule.points}"></label>
       <label>Weekly points cap <input id="edit-cap" type="number" min="0" placeholder="Blank = no cap" value="${rule.weeklyCap == null ? '' : rule.weeklyCap}"></label>
@@ -409,6 +415,7 @@ document.addEventListener('click', async (ev) => {
       const capRaw = $('#edit-cap').value;
       try {
         await apiMethod('/api/rules/' + rule.id, 'PUT', {
+          basis: $('#edit-basis').value,
           amount: Number($('#edit-amount').value),
           points: Number($('#edit-points').value),
           weeklyCap: capRaw === '' ? null : Number(capRaw),
