@@ -72,6 +72,7 @@ function renderFamily() {
       <h3>${esc(k.name)}</h3>
       <div class="big">${k.pointsBalance} <small>points</small></div>
       ${(k.pointsMultiplier || 1) !== 1 ? `<div class="hint">${esc(String(k.pointsMultiplier))}× points on workouts</div>` : ''}
+      ${weeklyProgressHtml(k)}
       ${earnedRewardsHtml(k)}
       <div class="row">
         <button class="btn" data-act="earn" data-kid="${k.id}">Earn points</button>
@@ -80,6 +81,30 @@ function renderFamily() {
         <button class="btn ghost" data-act="edit-kid" data-kid="${k.id}">Edit</button>
       </div>
     </div>`).join('');
+}
+
+// Points earned so far this week (Friday 7:00 PM → Friday 7:00 PM) and
+// progress toward each automatic weekly reward threshold. The weekly
+// total counts base points — the same basis the thresholds use — so a
+// multiplier never inflates it. Thresholds already reached are shown by
+// earnedRewardsHtml below, not repeated here.
+function weeklyProgressHtml(kid) {
+  const earned = (state.weeklyEarned && state.weeklyEarned[kid.id]) || 0;
+  const autoItems = (state.exchangeItems || [])
+    .filter((i) => i.autoThreshold != null)
+    .sort((a, b) => a.autoThreshold - b.autoThreshold);
+  const lines = autoItems
+    .filter((item) => earned < item.autoThreshold)
+    .map((item) => {
+      const pct = Math.max(0, Math.min(100, Math.round((earned / item.autoThreshold) * 100)));
+      const more = item.autoThreshold - earned;
+      return `<div class="hint">🎁 ${esc(item.name)} — ${earned}/${item.autoThreshold} pts · ${more} more for free</div>
+      <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>`;
+    }).join('');
+  return `<div class="week-progress">
+    <div class="hint">This week: <strong>${earned} pts</strong> earned toward weekly rewards · ends Fri 7:00 PM</div>
+    ${lines}
+  </div>`;
 }
 
 // Automatic weekly rewards this kid has earned this week. Pending ones

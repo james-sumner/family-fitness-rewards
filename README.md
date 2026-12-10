@@ -3,7 +3,7 @@
 Kids earn points with exercise and spend them in the **Exchange** — a shop
 of things, treats, outings, and screen time, stocked by a parent.
 
-- **Family tab** — each kid's points balance, with buttons to earn points and spend points. Each card also shows the automatic weekly rewards the kid has earned this week (pending until the Friday 7:00 PM close, or granted), and has Parent adjust and Edit (parent PIN required) for the kid's name, card color, and points multiplier.
+- **Family tab** — each kid's points balance, with buttons to earn points and spend points. Each card also shows how many points the kid has earned this week (Friday 7:00 PM → Friday 7:00 PM) and progress toward each automatic weekly reward threshold, plus the rewards already earned this week (pending until the Friday 7:00 PM close, or granted), and has Parent adjust and Edit (parent PIN required) for the kid's name, card color, and points multiplier.
 - **Exchange tab** — manage the shop items. A parent adds, edits, and deletes items there (PIN required). Buying happens on the Family tab, from the Spend points button on a kid's card.
 - **Workouts tab** — manage the points rules (how much each workout is worth, and each workout's weekly points cap). To log a workout, use the Earn points button on a kid's card in the Family tab.
 - **Activity tab** — history of everything earned, bought, spent, and adjusted, filterable per kid. Each entry has a Delete button (parent PIN required) that asks "Are you sure?" first, then removes the entry and undoes its points.
@@ -63,11 +63,12 @@ reward at most once per week, and a
 kid who already bought the same item that week still gets the grant — they
 earned it. Grants are settled the first time the server sees a week has
 ended, looking back 8 weeks, so weeks that ended while the server was off
-are still granted on the next start. The Exchange tab shows each kid's
-progress toward each threshold for the current week, and each kid's card
-on the Family tab shows the rewards they have earned this week — "Earned
-this week: Movie night — granted Friday 7:00 PM" while the week is still
-open, and "Movie night — granted!" once it has been granted.
+are still granted on the next start. Each kid's card on the Family tab
+shows their progress toward each threshold for the current week — points
+earned so far, and how many more each free reward needs — and the rewards
+they have earned this week — "Earned this week: Movie night — granted
+Friday 7:00 PM" while the week is still open, and "Movie night —
+granted!" once it has been granted.
 
 ## Per-kid points multipliers
 
