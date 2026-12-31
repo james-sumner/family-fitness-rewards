@@ -90,8 +90,9 @@
     <div class="card form">
       <h3>Add a goal (parent PIN)</h3>
       <label>Person <select id="goal-kid"></select></label>
-      <label>Goal <input id="goal-title" type="text" placeholder="e.g. Protein at breakfast"></label>
       <label>Kind <select id="goal-kind"><option value="activity">Activity</option><option value="eating">Eating (opt-in only)</option><option value="habit">Habit</option></select></label>
+      <label id="goal-custom">Goal <input id="goal-title" type="text" placeholder="e.g. Walk after dinner"></label>
+      <label id="goal-positive" class="hidden">Goal <select id="goal-choice"></select></label>
       <label>Times per week <input id="goal-target" type="number" min="1" value="4"></label>
       <label>Points when reached <input id="goal-points" type="number" min="0" value="10"></label>
       <button id="save-goal-btn" class="btn">Save goal</button>

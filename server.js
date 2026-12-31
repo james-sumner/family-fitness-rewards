@@ -649,6 +649,7 @@ function publicState() {
     kids: data.kids.map(({ nutrition, ...rest }) => ({ ...rest, hasNutrition: !!nutrition })),
     familyGoal: familyGoalState(week),
     memberGoals: memberGoalsState(week),
+    kidEatingGoals: KID_EATING_GOALS,
     rules: data.rules,
     exchangeItems: data.exchangeItems,
     weeklyEarned,
@@ -1077,6 +1078,10 @@ app.post('/api/family-goal', (req,res)=>{
   save(); res.json({ok:true,state:publicState()});
 });
 const GOAL_KINDS=['activity','eating','habit'];
+const KID_EATING_GOALS = [
+  'Protein at a meal', 'Fruit or vegetable', 'Drink water',
+  'Eat breakfast', 'Try a new food',
+];
 app.post('/api/member-goals',(req,res)=>{
   if(!requirePin(req,res))return;
   const kid=findKid(req.body.kidId); const title=String(req.body.title||'').trim();
@@ -1087,6 +1092,9 @@ app.post('/api/member-goals',(req,res)=>{
   if(!title||!(targetPerWeek>0))return res.status(400).json({error:'Enter a goal and times-per-week greater than 0.'});
   if(kind==='eating' && kid.role!=='adult' && !kid.eatingOptIn)
     return res.status(400).json({error:kid.name+' has not opted in to eating goals. Turn on eating opt-in in Edit first.'});
+  if (kind === 'eating' && kid.role !== 'adult' && !KID_EATING_GOALS.includes(title)) {
+    return res.status(400).json({error:'Choose a positive eating goal from the list.'});
+  }
   data.memberGoals.push({id:data.nextGoalId++,kidId:kid.id,title,kind,targetPerWeek,pointsReward,active:true,createdAt:new Date().toISOString()});
   save();res.json({ok:true,state:publicState()});
 });
@@ -1100,6 +1108,9 @@ app.post('/api/goal-checkins',(req,res)=>{
   const g=data.memberGoals.find(x=>x.id===Number(req.body.goalId)&&x.active);
   if(!g)return res.status(404).json({error:'Goal not found.'});
   const kid=findKid(g.kidId);
+  if (g.kind === 'eating' && kid.role !== 'adult' && (!kid.eatingOptIn || !KID_EATING_GOALS.includes(g.title))) {
+    return res.status(400).json({error:'This eating goal requires opt-in and an approved choice.'});
+  }
   data.goalCheckIns.push({id:data.nextCheckInId++,goalId:g.id,kidId:g.kidId,
     date:dateKey(...Object.values(chicagoYMD(new Date()))),at:new Date().toISOString()});
   const week=periodContaining('weekly',Date.now());
