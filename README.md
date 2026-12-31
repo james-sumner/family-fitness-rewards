@@ -189,3 +189,41 @@ the PIN note above.
 This is a standalone copy of the Family Fitness Rewards app, forked from the
 version hosted in Muse. The two copies do not sync: changes made in one will
 not appear in the other.
+
+## Combined app additions (v2, Dec 31, 2026)
+
+- **Shared family goal** on the Family tab and Goals tab: one weekly bar
+  (Friday 7:00 PM → Friday 7:00 PM, America/Chicago) counting everyone
+  however they contribute — active minutes, 10 per rep-workout session,
+  10 per goal check-in, 10 per adult food-log day. Title, target, and
+  reward are editable in the Goals tab (parent PIN). Default suggestion:
+  "Family active week", 1,000 contributions, "Family movie night".
+- **Per-person goals** (Goals tab): a parent sets activity, habit, or
+  eating goals per person with a times-per-week target and optional
+  points awarded once when reached. Eating goals are voluntary
+  (opt-in per kid in Edit) and positive/additive only — protein at a
+  meal, fruit/vegetable, water, breakfast, trying a new food. Kids
+  never get calorie caps or weight goals, and kids who don't opt in
+  have no eating section. Goal points are spendable; they do not count
+  on the leaderboard (base workout points + parent adjustments only,
+  as before).
+- **Food tab (adults only, parent PIN):** James and Helen each have a
+  private nutrition page — macro-first targets (calories auto-calculate
+  at 4/4/9 kcal/g), Breakfast/Lunch/Dinner/Snacks, Add food via Open
+  Food Facts search (per 100 g, community data), Describe, Manual, and
+  Quick add of saved foods, copy previous day, last-14-days chart, and
+  one weigh-in per day. James's targets migrate in as 210/140/95 g
+  (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
+  migration with nothing pre-filled — she sets her own targets.
+  Nutrition data is never sent in the public family state; the Food
+  endpoints require the parent PIN.
+- **Describe without AI:** this self-hosted app has no Muse AI.
+  Describe returns a clear fallback to manual estimate entry unless
+  `AI_API_KEY` (optionally `AI_API_URL`, `AI_MODEL`) is set in the
+  server environment, in which case estimates are labeled
+  "AI estimate — check the numbers" and editable before saving.
+- **Migration:** additive only. On first start against the existing
+  `data.json`, new collections are created, Helen's profile is added,
+  roles/opt-ins/targets are filled in, and all balances, rules,
+  entries, exchange items, caps, multipliers, and settings are
+  preserved. Back up `data.json` before deploying anyway.

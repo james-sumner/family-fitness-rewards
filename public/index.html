@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Family Fitness Rewards</title>
+<title>Family Fitness + Food</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="banner">
-  <h1>🏃 Family Fitness Rewards</h1>
-  <p class="tagline">Exercise earns points. <strong>Spend them in the Exchange.</strong></p>
+  <h1>🏃 Family Fitness + Food</h1>
+  <p class="tagline">Exercise earns points. Goals move the family bar. <strong>Adults track food privately.</strong></p>
 </header>
 
 <nav class="tabs" role="tablist">
@@ -17,12 +17,15 @@
   <button class="tab" data-tab="exchange" role="tab">Exchange</button>
   <button class="tab" data-tab="workouts" role="tab">Workouts</button>
   <button class="tab" data-tab="activity" role="tab">Activity</button>
+  <button class="tab" data-tab="goals" role="tab">Goals</button>
+  <button class="tab" data-tab="food" role="tab">Food</button>
   <button class="tab" data-tab="leaderboard" role="tab">Leaderboard</button>
   <button class="tab" data-tab="settings" role="tab">Settings</button>
 </nav>
 
 <main>
   <section id="tab-family" class="panel active">
+    <div id="family-goal"></div>
     <div id="kid-cards" class="cards"></div>
     <button id="add-kid-btn" class="btn secondary">+ Add a kid</button>
     <div id="add-kid-form" class="card form hidden">
@@ -77,6 +80,37 @@
     <h2>Activity</h2>
     <div id="filter-chips" class="chips"></div>
     <ul id="entry-list" class="entries"></ul>
+  </section>
+
+  <section id="tab-goals" class="panel">
+    <h2>Goals</h2>
+    <div id="goals-family"></div>
+    <p class="hint">Per-person goals a parent sets. Eating goals are voluntary and positive only — protein at a meal, a fruit or vegetable, water, breakfast, trying a new food. Never calorie caps or weight for kids. Reaching a weekly goal can award points once.</p>
+    <div id="goals-list"></div>
+    <div class="card form">
+      <h3>Add a goal (parent PIN)</h3>
+      <label>Person <select id="goal-kid"></select></label>
+      <label>Goal <input id="goal-title" type="text" placeholder="e.g. Protein at breakfast"></label>
+      <label>Kind <select id="goal-kind"><option value="activity">Activity</option><option value="eating">Eating (opt-in only)</option><option value="habit">Habit</option></select></label>
+      <label>Times per week <input id="goal-target" type="number" min="1" value="4"></label>
+      <label>Points when reached <input id="goal-points" type="number" min="0" value="10"></label>
+      <button id="save-goal-btn" class="btn">Save goal</button>
+    </div>
+    <div class="card form">
+      <h3>Shared family goal (parent PIN)</h3>
+      <label>Title <input id="fg-title" type="text"></label>
+      <label>Target (family contributions) <input id="fg-target" type="number" min="1"></label>
+      <label>Reward <input id="fg-reward" type="text" placeholder="e.g. Family movie night"></label>
+      <p class="hint">Counts everyone, however they contribute, Fri 7pm–Fri 7pm: active minutes, 10 per rep-workout session, 10 per goal check-in, 10 per adult food-log day.</p>
+      <button id="save-fg-btn" class="btn">Save family goal</button>
+    </div>
+  </section>
+
+  <section id="tab-food" class="panel">
+    <h2>Food — adults</h2>
+    <p class="hint">James and Helen each have a private page (parent PIN). Kids do not track calories — their eating goals live on the Goals tab.</p>
+    <div class="row"><select id="food-person"></select><input id="food-date" type="date"><button id="food-unlock" class="btn">Open</button></div>
+    <div id="food-body"><p class="hint">Pick a person and tap Open.</p></div>
   </section>
 
   <section id="tab-leaderboard" class="panel">

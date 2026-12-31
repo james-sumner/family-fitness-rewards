@@ -1,1 +1,16 @@
-{"dependencies":{"express":"^4.19.2"},"description":"Kids earn points with exercise and spend them in the Exchange. Self-hosted family app.","engines":{"node":">=18"},"license":"MIT","main":"server.js","name":"family-fitness-rewards","scripts":{"start":"node server.js"},"version":"1.0.0"}
+{
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "description": "Family fitness points, per-person goals, shared family goal, and private adult calorie/macro tracking. Self-hosted.",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "main": "server.js",
+  "name": "family-fitness-rewards",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "version": "2.0.0"
+}

@@ -1,5 +1,8 @@
-// Family Fitness Rewards — standalone self-hosted server.
+// Family Fitness Rewards + Calorie Tracker — standalone self-hosted server.
 // Kids earn points with exercise and spend them in the Exchange.
+// Adults (James + Helen) get private nutrition pages; per-kid goals and
+// a shared weekly family goal sit on top. Eating goals for kids are
+// positive/additive only — never calorie caps or weight.
 // Data lives in data.json (created from seed.json on first start).
 // No build step, no native dependencies: just `npm install && npm start`.
 
@@ -141,6 +144,38 @@ function loadData() {
       for (const item of loaded.exchangeItems) delete item.minutes;
     }
     loaded.settings.screenTimePointsRestored = true;
+  }
+
+  // ---- Combined app migration (Dec 31, 2026): additive only. ----
+  // Existing kids/rules/entries/balances/settings are untouched.
+  if (!Array.isArray(loaded.memberGoals)) loaded.memberGoals = [];
+  if (!Array.isArray(loaded.goalCheckIns)) loaded.goalCheckIns = [];
+  if (!loaded.goalAwards) loaded.goalAwards = {};
+  if (!Array.isArray(loaded.foodEntries)) loaded.foodEntries = [];
+  if (!Array.isArray(loaded.savedFoods)) loaded.savedFoods = [];
+  if (!Array.isArray(loaded.weightEntries)) loaded.weightEntries = [];
+  for (const [key, arr] of [['nextGoalId',loaded.memberGoals],['nextCheckInId',loaded.goalCheckIns],
+      ['nextFoodId',loaded.foodEntries],['nextSavedFoodId',loaded.savedFoods],['nextWeightId',loaded.weightEntries]]) {
+    if (!loaded[key]) loaded[key] = arr.reduce((m,x)=>Math.max(m,x.id||0),0)+1;
+  }
+  if (!loaded.familyGoal) loaded.familyGoal = {
+    title: 'Family active week', target: 1000, reward: 'Family movie night', active: true,
+  };
+  if (Array.isArray(loaded.kids)) {
+    for (const kid of loaded.kids) {
+      if (!kid.role) kid.role = kid.name === 'James' ? 'adult' : 'kid';
+      if (kid.eatingOptIn === undefined) kid.eatingOptIn = kid.role === 'adult';
+      if (kid.nutrition === undefined) kid.nutrition = null;
+    }
+    const james = loaded.kids.find((k)=>k.name==='James');
+    if (james && !james.nutrition) james.nutrition = {
+      protein: 210, carbs: 140, fat: 95, startWeight: 255, goalWeight: 230,
+    };
+    if (!loaded.kids.some((k)=>k.name==='Helen')) {
+      if (!Number.isFinite(loaded.nextKidId)) loaded.nextKidId = loaded.kids.reduce((m,k)=>Math.max(m,k.id||0),0)+1;
+      loaded.kids.push({ id: loaded.nextKidId++, name: 'Helen', color: '#db2777',
+        pointsBalance: 0, pointsMultiplier: 1, role: 'adult', eatingOptIn: true, nutrition: null });
+    }
   }
   fs.writeFileSync(DATA_FILE, JSON.stringify(loaded, null, 2));
   return loaded;
@@ -611,7 +646,9 @@ function publicState() {
     if (list.length) autoRewards[kid.id] = list;
   }
   return {
-    kids: data.kids,
+    kids: data.kids.map(({ nutrition, ...rest }) => ({ ...rest, hasNutrition: !!nutrition })),
+    familyGoal: familyGoalState(week),
+    memberGoals: memberGoalsState(week),
     rules: data.rules,
     exchangeItems: data.exchangeItems,
     weeklyEarned,
@@ -737,6 +774,8 @@ app.put('/api/kids/:id', (req, res) => {
     }
     kid.pointsMultiplier = mult;
   }
+  if (req.body.role === 'adult' || req.body.role === 'kid') kid.role = req.body.role;
+  if (req.body.eatingOptIn !== undefined) kid.eatingOptIn = !!req.body.eatingOptIn;
   save();
   res.json({ ok: true, state: publicState() });
 });
@@ -990,6 +1029,221 @@ app.post('/api/settings/pin', (req, res) => {
   data.settings.parentPin = next;
   save();
   res.json({ ok: true });
+});
+
+
+// ------------------------------------------------- combined app ----
+// Family goal contributions this week (Fri 7pm -> Fri 7pm Chicago):
+// workout = active minutes (minutes-basis) or 10 per rep-based session,
+// eating/habit goal check-in = 10, adult food-log day = 10 (max 1/day/person).
+// Points themselves never reward calories eaten or body weight.
+function familyGoalState(week) {
+  const perPerson = {};
+  const add = (id, n) => { perPerson[id] = (perPerson[id] || 0) + n; };
+  for (const e of data.entries) {
+    if (e.type !== 'earn') continue;
+    const at = Date.parse(e.at); if (!(at >= week.start && at < week.end)) continue;
+    const rule = findRule(e.ruleId);
+    const m = /(\d+(?:\.\d+)?) min/.exec(e.note || '');
+    add(e.kidId, rule && rule.basis === 'minutes' && m ? Number(m[1]) : 10);
+  }
+  for (const c of data.goalCheckIns) {
+    const at = Date.parse(c.at); if (at >= week.start && at < week.end) add(c.kidId, 10);
+  }
+  const adultDays = new Set();
+  for (const f of data.foodEntries) {
+    const at = Date.parse(f.at); if (!(at >= week.start && at < week.end)) continue;
+    const key = f.kidId + '|' + f.date;
+    if (!adultDays.has(key)) { adultDays.add(key); add(f.kidId, 10); }
+  }
+  const progress = Object.values(perPerson).reduce((a,b)=>a+b,0);
+  return { ...data.familyGoal, progress, perPerson,
+    weekLabel: periodLabel(week), reached: progress >= data.familyGoal.target };
+}
+function memberGoalsState(week) {
+  return data.memberGoals.filter(g=>g.active).map(g => {
+    const count = data.goalCheckIns.filter(c=>c.goalId===g.id &&
+      Date.parse(c.at) >= week.start && Date.parse(c.at) < week.end).length;
+    return { ...g, checkInsThisWeek: count, done: count >= g.targetPerWeek };
+  });
+}
+app.post('/api/family-goal', (req,res)=>{
+  if (!requirePin(req,res)) return;
+  const target = Number(req.body.target);
+  if (!String(req.body.title||'').trim() || !Number.isFinite(target) || target<=0)
+    return res.status(400).json({error:'Enter a title and a target greater than 0.'});
+  data.familyGoal = { title:String(req.body.title).trim(), target,
+    reward:String(req.body.reward||'').trim(), active:req.body.active!==false };
+  save(); res.json({ok:true,state:publicState()});
+});
+const GOAL_KINDS=['activity','eating','habit'];
+app.post('/api/member-goals',(req,res)=>{
+  if(!requirePin(req,res))return;
+  const kid=findKid(req.body.kidId); const title=String(req.body.title||'').trim();
+  const kind=GOAL_KINDS.includes(req.body.kind)?req.body.kind:'habit';
+  const targetPerWeek=Math.trunc(Number(req.body.targetPerWeek));
+  const pointsReward=Math.max(0,Math.trunc(Number(req.body.pointsReward)||0));
+  if(!kid)return res.status(404).json({error:'Person not found.'});
+  if(!title||!(targetPerWeek>0))return res.status(400).json({error:'Enter a goal and times-per-week greater than 0.'});
+  if(kind==='eating' && kid.role!=='adult' && !kid.eatingOptIn)
+    return res.status(400).json({error:kid.name+' has not opted in to eating goals. Turn on eating opt-in in Edit first.'});
+  data.memberGoals.push({id:data.nextGoalId++,kidId:kid.id,title,kind,targetPerWeek,pointsReward,active:true,createdAt:new Date().toISOString()});
+  save();res.json({ok:true,state:publicState()});
+});
+app.delete('/api/member-goals/:id',(req,res)=>{
+  if(!requirePin(req,res))return;
+  const g=data.memberGoals.find(x=>x.id===Number(req.params.id));
+  if(!g)return res.status(404).json({error:'Goal not found.'});
+  g.active=false;save();res.json({ok:true,state:publicState()});
+});
+app.post('/api/goal-checkins',(req,res)=>{
+  const g=data.memberGoals.find(x=>x.id===Number(req.body.goalId)&&x.active);
+  if(!g)return res.status(404).json({error:'Goal not found.'});
+  const kid=findKid(g.kidId);
+  data.goalCheckIns.push({id:data.nextCheckInId++,goalId:g.id,kidId:g.kidId,
+    date:dateKey(...Object.values(chicagoYMD(new Date()))),at:new Date().toISOString()});
+  const week=periodContaining('weekly',Date.now());
+  const count=data.goalCheckIns.filter(c=>c.goalId===g.id&&Date.parse(c.at)>=week.start&&Date.parse(c.at)<week.end).length;
+  let awarded=0; const key=g.id+'|'+week.key;
+  if(count>=g.targetPerWeek && g.pointsReward>0 && !data.goalAwards[key]){
+    data.goalAwards[key]=true; awarded=g.pointsReward; kid.pointsBalance+=awarded;
+    addEntry(kid.id,'goal','Goal reached: '+g.title,awarded,0,`${count}/${g.targetPerWeek} this week`);
+  }
+  save();res.json({ok:true,awarded,count,state:publicState()});
+});
+// Adult nutrition: PIN-gated (same parent PIN James/Helen use), never in publicState.
+function requireNutritionPin(req,res){
+  const pin=req.get('x-parent-pin')||(req.body&&req.body.pin);
+  if(pin===data.settings.parentPin)return true;
+  res.status(403).json({error:'Enter the parent PIN to open adult nutrition.'});return false;
+}
+function adultOr404(req,res){
+  const kid=findKid(req.params.id);
+  if(!kid){res.status(404).json({error:'Person not found.'});return null;}
+  if(kid.role!=='adult'){res.status(400).json({error:'Calorie tracking is adults-only. Kids get positive eating goals instead.'});return null;}
+  return kid;
+}
+const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'');
+function nutritionState(kid,date){
+  const entries=data.foodEntries.filter(f=>f.kidId===kid.id&&f.date===date);
+  const totals=entries.reduce((t,f)=>({calories:t.calories+f.calories,protein:t.protein+f.protein,carbs:t.carbs+f.carbs,fat:t.fat+f.fat}),{calories:0,protein:0,carbs:0,fat:0});
+  const n=kid.nutrition;
+  const targets=n?{...n,calories:n.protein*4+n.carbs*4+n.fat*9}:null;
+  const last14=[]; const [y,m,d]=date.split('-').map(Number);
+  for(let i=13;i>=0;i--){const s=shiftDate(y,m,d,-i);const key=dateKey(s.year,s.month,s.day);
+    last14.push({date:key,calories:data.foodEntries.filter(f=>f.kidId===kid.id&&f.date===key).reduce((a,f)=>a+f.calories,0)});}
+  return {person:{id:kid.id,name:kid.name},date,targets,entries,totals,last14,
+    weights:data.weightEntries.filter(w=>w.kidId===kid.id).sort((a,b)=>a.date<b.date?-1:1),
+    savedFoods:data.savedFoods.filter(f=>f.kidId===kid.id).sort((a,b)=>b.timesUsed-a.timesUsed).slice(0,20),
+    describeAvailable:!!(process.env.AI_API_KEY||process.env.OPENAI_API_KEY)};
+}
+app.get('/api/nutrition/:id',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const date=validDate(req.query.date)?req.query.date:dateKey(...Object.values(chicagoYMD(new Date())));
+  res.json(nutritionState(kid,date));
+});
+app.post('/api/nutrition/:id/targets',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const protein=Number(req.body.protein),carbs=Number(req.body.carbs),fat=Number(req.body.fat);
+  const cal=protein*4+carbs*4+fat*9;
+  if(![protein,carbs,fat].every(v=>Number.isFinite(v)&&v>=0)||cal<800||cal>6000)
+    return res.status(400).json({error:'Macros must total 800-6,000 kcal (protein/carbs 4 kcal/g, fat 9).'});
+  kid.nutrition={protein,carbs,fat,startWeight:Number(req.body.startWeight)||null,goalWeight:Number(req.body.goalWeight)||null};
+  save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date||dateKey(...Object.values(chicagoYMD(new Date()))))});
+});
+function parseFood(body){
+  const name=String(body.name||'').trim(); if(!name)throw new Error('Enter a food name.');
+  const meal=['Breakfast','Lunch','Dinner','Snacks'].includes(body.meal)?body.meal:'Snacks';
+  const num=(v,label)=>{const n=Number(v);if(!Number.isFinite(n)||n<0)throw new Error(label+' must be 0 or more.');return n;};
+  return {name,brand:String(body.brand||''),meal,calories:num(body.calories,'Calories'),
+    protein:num(body.protein,'Protein'),carbs:num(body.carbs,'Carbs'),fat:num(body.fat,'Fat'),
+    quantity:Number(body.quantity)||1,unit:String(body.unit||'serving'),
+    source:['manual','search','ai','saved'].includes(body.source)?body.source:'manual'};
+}
+app.post('/api/nutrition/:id/food',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  if(!validDate(req.body.date))return res.status(400).json({error:'Pick a date.'});
+  let f;try{f=parseFood(req.body);}catch(e){return res.status(400).json({error:e.message});}
+  data.foodEntries.push({id:data.nextFoodId++,kidId:kid.id,date:req.body.date,...f,at:new Date().toISOString()});
+  if(req.body.saveFood||f.source==='search'){
+    const ex=data.savedFoods.find(x=>x.kidId===kid.id&&x.name.toLowerCase()===f.name.toLowerCase());
+    if(ex){ex.timesUsed++;ex.lastUsedAt=new Date().toISOString();}
+    else data.savedFoods.push({id:data.nextSavedFoodId++,kidId:kid.id,name:f.name,brand:f.brand,calories:f.calories,protein:f.protein,carbs:f.carbs,fat:f.fat,unit:f.unit,timesUsed:1,lastUsedAt:new Date().toISOString()});
+  }
+  save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
+});
+app.put('/api/nutrition/:id/food/:foodId',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const entry=data.foodEntries.find(f=>f.id===Number(req.params.foodId)&&f.kidId===kid.id);
+  if(!entry)return res.status(404).json({error:'Entry not found.'});
+  try{Object.assign(entry,parseFood(req.body));}catch(e){return res.status(400).json({error:e.message});}
+  save();res.json({ok:true,nutrition:nutritionState(kid,entry.date)});
+});
+app.delete('/api/nutrition/:id/food/:foodId',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const entry=data.foodEntries.find(f=>f.id===Number(req.params.foodId)&&f.kidId===kid.id);
+  if(!entry)return res.status(404).json({error:'Entry not found.'});
+  data.foodEntries=data.foodEntries.filter(f=>f.id!==entry.id);save();
+  res.json({ok:true,nutrition:nutritionState(kid,entry.date)});
+});
+app.post('/api/nutrition/:id/copy-previous',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  if(!validDate(req.body.date))return res.status(400).json({error:'Pick a date.'});
+  const [y,m,d]=req.body.date.split('-').map(Number);const prev=shiftDate(y,m,d,-1);
+  const prevKey=dateKey(prev.year,prev.month,prev.day);
+  const src=data.foodEntries.filter(f=>f.kidId===kid.id&&f.date===prevKey);
+  if(!src.length)return res.status(400).json({error:'Nothing logged yesterday to copy.'});
+  for(const f of src)data.foodEntries.push({...f,id:data.nextFoodId++,date:req.body.date,at:new Date().toISOString()});
+  save();res.json({ok:true,copied:src.length,nutrition:nutritionState(kid,req.body.date)});
+});
+app.post('/api/nutrition/:id/quick-add',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const sf=data.savedFoods.find(f=>f.id===Number(req.body.savedFoodId)&&f.kidId===kid.id);
+  if(!sf||!validDate(req.body.date))return res.status(400).json({error:'Saved food or date missing.'});
+  sf.timesUsed++;sf.lastUsedAt=new Date().toISOString();
+  data.foodEntries.push({id:data.nextFoodId++,kidId:kid.id,date:req.body.date,name:sf.name,brand:sf.brand,
+    meal:['Breakfast','Lunch','Dinner','Snacks'].includes(req.body.meal)?req.body.meal:'Snacks',
+    calories:sf.calories,protein:sf.protein,carbs:sf.carbs,fat:sf.fat,quantity:1,unit:sf.unit,source:'saved',at:new Date().toISOString()});
+  save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
+});
+app.post('/api/nutrition/:id/weight',(req,res)=>{
+  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const weight=Number(req.body.weight);
+  if(!validDate(req.body.date)||!Number.isFinite(weight)||weight<=0)return res.status(400).json({error:'Enter a date and weight.'});
+  const ex=data.weightEntries.find(w=>w.kidId===kid.id&&w.date===req.body.date);
+  if(ex)ex.weight=weight; else data.weightEntries.push({id:data.nextWeightId++,kidId:kid.id,date:req.body.date,weight});
+  save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
+});
+app.get('/api/food-search',async(req,res)=>{
+  if(!requireNutritionPin(req,res))return;
+  const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'Type a food to search.'});
+  try{
+    const url='https://search.openfoodfacts.org/search?q='+encodeURIComponent(q)+'&page_size=10&fields=product_name,brands,nutriments,serving_size';
+    const r=await fetch(url,{headers:{'User-Agent':'FamilyFitnessCombined/1.0 (self-hosted family app)'}});
+    if(!r.ok)throw new Error('Open Food Facts returned '+r.status);
+    const j=await r.json();
+    const results=(j.hits||j.products||[]).map(p=>{const n=p.nutriments||{};return{
+      name:p.product_name||'Unnamed',brand:Array.isArray(p.brands)?p.brands.join(', '):(p.brands||''),serving:p.serving_size||'100 g',
+      calories:Math.round(n['energy-kcal_100g']||0),protein:Math.round((n.proteins_100g||0)*10)/10,
+      carbs:Math.round((n.carbohydrates_100g||0)*10)/10,fat:Math.round((n.fat_100g||0)*10)/10};})
+      .filter(x=>x.calories>0);
+    res.json({results,note:'Open Food Facts community data, per 100 g — check the numbers.'});
+  }catch(e){res.status(502).json({error:'Food search unavailable ('+e.message+'). Use Manual instead.'});}
+});
+app.post('/api/describe-food',async(req,res)=>{
+  if(!requireNutritionPin(req,res))return;
+  const key=process.env.AI_API_KEY||process.env.OPENAI_API_KEY;
+  if(!key)return res.status(501).json({error:'No AI key configured on this server. Describe is manual here: type your best estimate in Manual — it is labeled and editable. Set AI_API_KEY (and optionally AI_API_URL/AI_MODEL) to enable AI estimates.'});
+  try{
+    const base=process.env.AI_API_URL||'https://api.openai.com/v1/chat/completions';
+    const r=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+      body:JSON.stringify({model:process.env.AI_MODEL||'gpt-4o-mini',response_format:{type:'json_object'},
+        messages:[{role:'system',content:'Estimate nutrition. Reply JSON only: {"items":[{"name":"","calories":0,"protein":0,"carbs":0,"fat":0}]}'},
+        {role:'user',content:String(req.body.text||'')}]})});
+    if(!r.ok)throw new Error('AI service returned '+r.status);
+    const j=await r.json();const parsed=JSON.parse(j.choices[0].message.content);
+    res.json({items:parsed.items||[],note:'AI estimate — check the numbers before saving.'});
+  }catch(e){res.status(502).json({error:'AI estimate failed ('+e.message+'). Use Manual instead.'});}
 });
 
 if (require.main === module) {
