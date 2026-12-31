@@ -216,6 +216,9 @@ not appear in the other.
   (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
   migration with nothing pre-filled — she sets her own targets.
   Nutrition data is never sent in the public family state.
+- **Saved meals:** log a meal once, tap "Save as meal", name it;
+  after that anyone logs the whole meal (all items and macros) in one
+  tap to any day/meal slot. Saved meals are shared by the whole family.
 - **Describe without AI:** this self-hosted app has no Muse AI.
   Describe returns a clear fallback to manual estimate entry unless
   `AI_API_KEY` (optionally `AI_API_URL`, `AI_MODEL`) is set in the

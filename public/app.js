@@ -637,20 +637,10 @@ function familyGoalHtml(){
     <div class="hint">Reward: <strong>${esc(fg.reward||'—')}</strong> · ${esc(fg.weekLabel)}<br>${contrib}</div></div>`;
 }
 function renderFamilyGoal(){ const el=$('#family-goal'); if(el) el.innerHTML=familyGoalHtml(); }
-function updateGoalChoices() {
-  const person = state.kids.find(k => k.id === Number($('#goal-kid').value));
-  const limited = $('#goal-kind').value === 'eating' && person?.role !== 'adult';
-  $('#goal-custom').classList.toggle('hidden', limited);
-  $('#goal-positive').classList.toggle('hidden', !limited);
-}
-$('#goal-kind').addEventListener('change', updateGoalChoices);
-$('#goal-kid').addEventListener('change', updateGoalChoices);
 function renderGoals(){
   const fgEl=$('#goals-family'); if(fgEl) fgEl.innerHTML=familyGoalHtml();
   const sel=$('#goal-kid');
   if(sel && document.activeElement!==sel) sel.innerHTML=state.kids.map(k=>`<option value="${k.id}">${esc(k.name)}${k.role==='adult'?' (adult)':''}${k.eatingOptIn?' · eating opt-in':''}</option>`).join('');
-  $('#goal-choice').innerHTML = state.kidEatingGoals.map(title => `<option>${esc(title)}</option>`).join('');
-  updateGoalChoices();
   const fg=state.familyGoal;
   if(fg){ if(document.activeElement!==$('#fg-title'))$('#fg-title').value=fg.title;
     if(document.activeElement!==$('#fg-target'))$('#fg-target').value=fg.target;
@@ -667,8 +657,7 @@ function renderGoals(){
 }
 $('#save-goal-btn').addEventListener('click',async()=>{
   const pin=askPin(); if(pin===null)return;
-  const title = $('#goal-positive').classList.contains('hidden') ? $('#goal-title').value : $('#goal-choice').value;
-  try{ await api('/api/member-goals',{kidId:Number($('#goal-kid').value),title,
+  try{ await api('/api/member-goals',{kidId:Number($('#goal-kid').value),title:$('#goal-title').value,
     kind:$('#goal-kind').value,targetPerWeek:Number($('#goal-target').value),
     pointsReward:Number($('#goal-points').value),pin});
     $('#goal-title').value=''; renderAll(); toast('Goal saved.');
@@ -735,11 +724,19 @@ function renderFood(){
   <div class="row"><button class="btn" id="food-add-btn">+ Add food</button>
   <button class="btn secondary" id="food-copy-btn">Copy previous day</button></div>
   ${meals.map(m=>{const items=n.entries.filter(f=>f.meal===m);
-    return `<h3 style="margin-top:14px">${m} <small class="hint">${items.reduce((a,f)=>a+f.calories,0)} kcal</small></h3>`+
+    return `<h3 style="margin-top:14px">${m} <small class="hint">${items.reduce((a,f)=>a+f.calories,0)} kcal</small>${items.length?` <button class="btn ghost" data-save-meal="${m}">Save as meal</button>`:''}</h3>`+
     (items.length?items.map(f=>`<div class="card" style="margin-bottom:6px"><strong>${esc(f.name)}</strong> ${f.brand?esc(f.brand):''}
       <span class="hint">${f.quantity&&f.quantity!==1?esc(f.quantity)+' '+esc(f.unit||'serving')+' · ':''}${f.calories} kcal · P${f.protein} C${f.carbs} F${f.fat}${f.source==='ai'?' · AI est.':''}</span>
       <button class="btn ghost" data-food-edit="${f.id}">Edit</button>
       <button class="btn ghost" data-food-del="${f.id}">Delete</button></div>`).join(''):'<p class="hint">Nothing logged yet.</p>');}).join('')}
+  <div class="card" style="margin-top:14px"><h3>Saved meals</h3>
+    ${n.savedMeals&&n.savedMeals.length?n.savedMeals.map(m=>`<div style="margin-bottom:8px"><strong>${esc(m.name)}</strong>
+      <span class="hint">${m.totals.calories} kcal · P${Math.round(m.totals.protein)} C${Math.round(m.totals.carbs)} F${Math.round(m.totals.fat)} · ${m.items.length} item${m.items.length===1?'':'s'}${m.timesUsed?` · logged ${m.timesUsed}×`:''}</span><br>
+      <span class="hint">${m.items.map(i=>esc(i.name)).join(', ')}</span><br>
+      ${['Breakfast','Lunch','Dinner','Snacks'].map(slot=>`<button class="btn secondary" data-log-meal="${m.id}" data-meal-slot="${slot}">Log ${slot}</button>`).join(' ')}
+      <button class="btn ghost" data-meal-del="${m.id}">Delete</button></div>`).join('')
+    :'<p class="hint">No saved meals yet. Log a meal once, tap "Save as meal" on it, and after that it is one tap — macros and all. Saved meals are shared by the whole family.</p>'}
+  </div>
   <div class="card" style="margin-top:14px"><h3>Last 14 days</h3>
     <div style="display:flex;align-items:flex-end;gap:3px;height:80px">${n.last14.map(d=>
       `<div title="${d.date}: ${d.calories} kcal" style="flex:1;background:${n.targets&&d.calories>n.targets.calories?'#dc2626':'#16a34a'};height:${Math.max(3,Math.round(d.calories/maxCal*100))}%"></div>`).join('')}</div>
@@ -767,6 +764,17 @@ function renderFood(){
     await foodApi(`/api/nutrition/${n.person.id}/weight`,'POST',{date:n.date,weight:Number($('#food-weight').value)});renderFood();toast('Weight logged.');}catch(e){toast(e.message);}});
   el.querySelectorAll('[data-food-del]').forEach(b=>b.addEventListener('click',async()=>{try{
     await foodApi(`/api/nutrition/${n.person.id}/food/${b.dataset.foodDel}`,'DELETE',{});renderFood();}catch(e){toast(e.message);}}));
+  el.querySelectorAll('[data-save-meal]').forEach(b=>b.addEventListener('click',async()=>{
+    const name=window.prompt('Name this meal (e.g. "Taco night", "Usual breakfast"):'); if(!name)return;
+    try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals`,'POST',{name,fromDate:n.date,fromMeal:b.dataset.saveMeal,date:n.date});
+      renderFood();toast('Meal saved — log it anytime from Saved meals.');}catch(e){toast(e.message);}}));
+  el.querySelectorAll('[data-log-meal]').forEach(b=>b.addEventListener('click',async()=>{try{
+    const r=await foodApi(`/api/nutrition/${n.person.id}/log-meal`,'POST',{date:n.date,savedMealId:Number(b.dataset.logMeal),meal:b.dataset.mealSlot});
+    renderFood();toast('Logged '+r.logged+' items to '+b.dataset.mealSlot+'.');}catch(e){toast(e.message);}}));
+  el.querySelectorAll('[data-meal-del]').forEach(b=>b.addEventListener('click',async()=>{
+    if(!window.confirm('Delete this saved meal for the whole family?'))return;
+    try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals/${b.dataset.mealDel}`,'DELETE',{date:n.date});
+      renderFood();toast('Saved meal deleted.');}catch(e){toast(e.message);}}));
   el.querySelectorAll('[data-food-edit]').forEach(b=>b.addEventListener('click',()=>{
     const f=n.entries.find(x=>x.id===Number(b.dataset.foodEdit)); if(f)addFoodSheet(f);}));
   el.querySelectorAll('[data-weight-del]').forEach(b=>b.addEventListener('click',async()=>{try{
