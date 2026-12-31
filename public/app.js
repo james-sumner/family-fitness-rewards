@@ -637,10 +637,20 @@ function familyGoalHtml(){
     <div class="hint">Reward: <strong>${esc(fg.reward||'—')}</strong> · ${esc(fg.weekLabel)}<br>${contrib}</div></div>`;
 }
 function renderFamilyGoal(){ const el=$('#family-goal'); if(el) el.innerHTML=familyGoalHtml(); }
+function updateGoalChoices() {
+  const person = state.kids.find(k => k.id === Number($('#goal-kid').value));
+  const limited = $('#goal-kind').value === 'eating' && person?.role !== 'adult';
+  $('#goal-custom').classList.toggle('hidden', limited);
+  $('#goal-positive').classList.toggle('hidden', !limited);
+}
+$('#goal-kind').addEventListener('change', updateGoalChoices);
+$('#goal-kid').addEventListener('change', updateGoalChoices);
 function renderGoals(){
   const fgEl=$('#goals-family'); if(fgEl) fgEl.innerHTML=familyGoalHtml();
   const sel=$('#goal-kid');
   if(sel && document.activeElement!==sel) sel.innerHTML=state.kids.map(k=>`<option value="${k.id}">${esc(k.name)}${k.role==='adult'?' (adult)':''}${k.eatingOptIn?' · eating opt-in':''}</option>`).join('');
+  $('#goal-choice').innerHTML = state.kidEatingGoals.map(title => `<option>${esc(title)}</option>`).join('');
+  updateGoalChoices();
   const fg=state.familyGoal;
   if(fg){ if(document.activeElement!==$('#fg-title'))$('#fg-title').value=fg.title;
     if(document.activeElement!==$('#fg-target'))$('#fg-target').value=fg.target;
@@ -657,7 +667,8 @@ function renderGoals(){
 }
 $('#save-goal-btn').addEventListener('click',async()=>{
   const pin=askPin(); if(pin===null)return;
-  try{ await api('/api/member-goals',{kidId:Number($('#goal-kid').value),title:$('#goal-title').value,
+  const title = $('#goal-positive').classList.contains('hidden') ? $('#goal-title').value : $('#goal-choice').value;
+  try{ await api('/api/member-goals',{kidId:Number($('#goal-kid').value),title,
     kind:$('#goal-kind').value,targetPerWeek:Number($('#goal-target').value),
     pointsReward:Number($('#goal-points').value),pin});
     $('#goal-title').value=''; renderAll(); toast('Goal saved.');
