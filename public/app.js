@@ -706,7 +706,12 @@ function renderFood(){
   const n=nutrition, el=$('#food-body'); if(!n||!el)return;
   const meals=['Breakfast','Lunch','Dinner','Snacks'];
   const maxCal=Math.max(1,...n.last14.map(d=>d.calories),n.targets?n.targets.calories:0);
+  const logged=n.last14.filter(d=>d.calories>0).slice(-7);
+  const avg=logged.length?Math.round(logged.reduce((a,d)=>a+d.calories,0)/logged.length):0;
   el.innerHTML=`
+  <div class="row"><button class="btn ghost" id="food-prev">‹ Prev</button>
+  <button class="btn ghost" id="food-today">Today</button>
+  <button class="btn ghost" id="food-next">Next ›</button></div>
   ${n.targets?`<div class="card"><h3>${esc(n.person.name)} — ${esc(n.date)}</h3>
     <div class="big">${Math.max(0,n.targets.calories-n.totals.calories)} <small>kcal left of ${n.targets.calories}</small></div>
     ${bar('Calories',n.totals.calories,n.targets.calories,'')}
@@ -721,18 +726,28 @@ function renderFood(){
   ${meals.map(m=>{const items=n.entries.filter(f=>f.meal===m);
     return `<h3 style="margin-top:14px">${m} <small class="hint">${items.reduce((a,f)=>a+f.calories,0)} kcal</small></h3>`+
     (items.length?items.map(f=>`<div class="card" style="margin-bottom:6px"><strong>${esc(f.name)}</strong> ${f.brand?esc(f.brand):''}
-      <span class="hint">${f.calories} kcal · P${f.protein} C${f.carbs} F${f.fat}${f.source==='ai'?' · AI est.':''}</span>
+      <span class="hint">${f.quantity&&f.quantity!==1?esc(f.quantity)+' '+esc(f.unit||'serving')+' · ':''}${f.calories} kcal · P${f.protein} C${f.carbs} F${f.fat}${f.source==='ai'?' · AI est.':''}</span>
+      <button class="btn ghost" data-food-edit="${f.id}">Edit</button>
       <button class="btn ghost" data-food-del="${f.id}">Delete</button></div>`).join(''):'<p class="hint">Nothing logged yet.</p>');}).join('')}
   <div class="card" style="margin-top:14px"><h3>Last 14 days</h3>
     <div style="display:flex;align-items:flex-end;gap:3px;height:80px">${n.last14.map(d=>
       `<div title="${d.date}: ${d.calories} kcal" style="flex:1;background:${n.targets&&d.calories>n.targets.calories?'#dc2626':'#16a34a'};height:${Math.max(3,Math.round(d.calories/maxCal*100))}%"></div>`).join('')}</div>
-    <p class="hint">Red = over target.</p></div>
+    <p class="hint">Red = over target.${avg?` Avg ${avg} kcal · ${logged.length} logged day${logged.length===1?'':'s'} (last 7 logged).`:''}</p></div>
   <div class="card" style="margin-top:12px"><h3>Weight</h3>
+    ${n.weights.length&&n.targets&&n.targets.startWeight&&n.targets.goalWeight&&n.targets.startWeight!==n.targets.goalWeight?`<p class="hint">${Math.max(0,Math.min(100,Math.round((n.targets.startWeight-n.weights[n.weights.length-1].weight)/(n.targets.startWeight-n.targets.goalWeight)*100)))}% of the way to goal</p>
+    <div class="progress"><div class="progress-fill" style="width:${Math.max(0,Math.min(100,Math.round((n.targets.startWeight-n.weights[n.weights.length-1].weight)/(n.targets.startWeight-n.targets.goalWeight)*100)))}%;background:#16a34a"></div></div>`:''}
+    ${n.weights.length>=2?`<svg viewBox="0 0 300 80" style="width:100%;height:80px">${(()=>{const ws=n.weights.map(w=>w.weight);const mn=Math.min(...ws,n.targets&&n.targets.goalWeight||1e9),mx=Math.max(...ws);const pts=n.weights.map((w,i)=>`${Math.round(i/(n.weights.length-1)*290+5)},${Math.round(75-(w.weight-mn)/Math.max(1,mx-mn)*65)}`).join(' ');return `<polyline fill="none" stroke="#2563eb" stroke-width="2" points="${pts}"/>`;})()}</svg>`:''}
     ${n.weights.length?`<p class="hint">Latest: <strong>${n.weights[n.weights.length-1].weight} lb</strong> (${esc(n.weights[n.weights.length-1].date)})${n.targets&&n.targets.goalWeight?` · goal ${n.targets.goalWeight} lb`:''}</p>`:'<p class="hint">No weigh-ins yet.</p>'}
+    ${n.weights.slice().reverse().slice(0,10).map(w=>`<div class="hint">${esc(w.date)} — ${w.weight} lb <button class="btn ghost" data-weight-del="${w.id}">Delete</button></div>`).join('')}
     <label>Today's weight (lb) <input id="food-weight" type="number" step="0.1"></label>
     <button class="btn" id="food-weight-btn">Log weight</button></div>
   ${n.savedFoods.length?`<div class="card" style="margin-top:12px"><h3>Quick add — usual foods</h3>
-    ${n.savedFoods.map(f=>`<button class="btn secondary" data-quick-add="${f.id}">${esc(f.name)} · ${f.calories} kcal</button>`).join(' ')}</div>`:''}`;
+    ${n.savedFoods.map(f=>`<span><button class="btn secondary" data-quick-add="${f.id}">${esc(f.name)} · ${f.calories} kcal</button><button class="btn ghost" data-saved-del="${f.id}" title="Remove from quick add">×</button></span>`).join(' ')}</div>`:''}`;
+  const shiftDay=async(days)=>{const d=new Date(n.date+'T12:00:00');d.setDate(d.getDate()+days);
+    $('#food-date').value=d.toISOString().slice(0,10);openFood();};
+  $('#food-prev').addEventListener('click',()=>shiftDay(-1));
+  $('#food-next').addEventListener('click',()=>shiftDay(1));
+  $('#food-today').addEventListener('click',()=>{$('#food-date').value=new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'});openFood();});
   $('#food-targets-btn').addEventListener('click',targetsSheet);
   $('#food-add-btn').addEventListener('click',addFoodSheet);
   $('#food-copy-btn').addEventListener('click',async()=>{try{
@@ -741,6 +756,12 @@ function renderFood(){
     await foodApi(`/api/nutrition/${n.person.id}/weight`,'POST',{date:n.date,weight:Number($('#food-weight').value)});renderFood();toast('Weight logged.');}catch(e){toast(e.message);}});
   el.querySelectorAll('[data-food-del]').forEach(b=>b.addEventListener('click',async()=>{try{
     await foodApi(`/api/nutrition/${n.person.id}/food/${b.dataset.foodDel}`,'DELETE',{});renderFood();}catch(e){toast(e.message);}}));
+  el.querySelectorAll('[data-food-edit]').forEach(b=>b.addEventListener('click',()=>{
+    const f=n.entries.find(x=>x.id===Number(b.dataset.foodEdit)); if(f)addFoodSheet(f);}));
+  el.querySelectorAll('[data-weight-del]').forEach(b=>b.addEventListener('click',async()=>{try{
+    await foodApi(`/api/nutrition/${n.person.id}/weight/${b.dataset.weightDel}`,'DELETE',{date:n.date});renderFood();toast('Weigh-in deleted.');}catch(e){toast(e.message);}}));
+  el.querySelectorAll('[data-saved-del]').forEach(b=>b.addEventListener('click',async()=>{try{
+    await foodApi(`/api/nutrition/${n.person.id}/saved-food/${b.dataset.savedDel}`,'DELETE',{date:n.date});renderFood();toast('Removed from quick add.');}catch(e){toast(e.message);}}));
   el.querySelectorAll('[data-quick-add]').forEach(b=>b.addEventListener('click',async()=>{try{
     await foodApi(`/api/nutrition/${n.person.id}/quick-add`,'POST',{date:n.date,savedFoodId:Number(b.dataset.quickAdd),meal:'Snacks'});renderFood();toast('Added.');}catch(e){toast(e.message);}}));
 }
@@ -751,12 +772,41 @@ function targetsSheet(){
     <label>Carbs (g) <input id="t-carbs" type="number" value="${t.carbs}"></label>
     <label>Fat (g) <input id="t-fat" type="number" value="${t.fat}"></label>
     <p class="hint" id="t-cal"></p>
+    <div class="card"><h3>Estimate my target (TDEE)</h3>
+    <label>Sex <select id="t-sex"><option value="male">Male</option><option value="female">Female</option></select></label>
+    <label>Age <input id="t-age" type="number"></label>
+    <label>Height feet <input id="t-hft" type="number"></label>
+    <label>Height inches <input id="t-hin" type="number"></label>
+    <label>Current weight (lb) <input id="t-cw" type="number" value="${t.startWeight||''}"></label>
+    <label>Pace of loss (lb/week) <select id="t-pace"><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select></label>
+    <label>Activity <select id="t-act"><option value="1.2">Desk job</option><option value="1.375">Light, 1-3 days</option><option value="1.55" selected>Moderate, 3-5 days</option><option value="1.725">Hard, 6-7 days</option><option value="1.9">Physical job + training</option></select></label>
+    <p class="hint" id="t-tdee"></p><button class="btn secondary" id="t-use">Use suggested target</button></div>
+    <div class="row"><button class="btn ghost" data-preset="30,40,30">Balanced 30/40/30</button>
+    <button class="btn ghost" data-preset="40,30,30">High protein 40/30/30</button>
+    <button class="btn ghost" data-preset="35,25,40">Lower carb 35/25/40</button></div>
     <label>Start weight (lb) <input id="t-start" type="number" value="${t.startWeight||''}"></label>
     <label>Goal weight (lb) <input id="t-goal" type="number" value="${t.goalWeight||''}"></label>
     <button class="btn" id="sheet-save">Save targets</button>`);
   const upd=()=>{$('#t-cal').textContent='= '+(Number($('#t-protein').value||0)*4+Number($('#t-carbs').value||0)*4+Number($('#t-fat').value||0)*9)+' kcal/day';};
   ['t-protein','t-carbs','t-fat'].forEach(id=>$('#'+id).addEventListener('input',upd));upd();
+  const applySplit=(cal,pp,cc,ff)=>{$('#t-protein').value=Math.round(cal*pp/100/4);
+    $('#t-carbs').value=Math.round(cal*cc/100/4);$('#t-fat').value=Math.round(cal*ff/100/9);upd();};
+  document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{
+    const cal=Number($('#t-protein').value||0)*4+Number($('#t-carbs').value||0)*4+Number($('#t-fat').value||0)*9||2000;
+    const [pp,cc,ff]=b.dataset.preset.split(',').map(Number);applySplit(cal,pp,cc,ff);}));
+  const tdee=()=>{const age=Number($('#t-age').value),ft=Number($('#t-hft').value),inch=Number($('#t-hin').value),lb=Number($('#t-cw').value);
+    if(!age||!ft||!lb)return null;const kg=lb*0.453592,cm=(ft*12+inch)*2.54;
+    const bmr=10*kg+6.25*cm-5*age+($('#t-sex').value==='male'?5:-161);
+    const burn=Math.round(bmr*Number($('#t-act').value));
+    const target=Math.max(1200,Math.round((burn-Number($('#t-pace').value)*500)/10)*10);
+    $('#t-tdee').textContent=`Burn about ${burn} kcal/day · suggested target ${target} kcal/day`;
+    return target;};
+  ['t-sex','t-age','t-hft','t-hin','t-cw','t-pace','t-act'].forEach(id=>$('#'+id).addEventListener('input',tdee));
+  $('#t-use').addEventListener('click',()=>{const target=tdee();if(!target){toast('Fill in age, height, and current weight first.');return;}
+    if(!$('#t-start').value)$('#t-start').value=$('#t-cw').value;applySplit(target,30,40,30);});
   $('#sheet-save').addEventListener('click',async()=>{try{
+    const cal=Number($('#t-protein').value||0)*4+Number($('#t-carbs').value||0)*4+Number($('#t-fat').value||0)*9;
+    if(cal<800||cal>6000)throw new Error('Targets must total 800–6,000 kcal/day (currently '+cal+').');
     await foodApi(`/api/nutrition/${nutrition.person.id}/targets`,'POST',{date:nutrition.date,
       protein:Number($('#t-protein').value),carbs:Number($('#t-carbs').value),fat:Number($('#t-fat').value),
       startWeight:Number($('#t-start').value)||null,goalWeight:Number($('#t-goal').value)||null});
@@ -764,8 +814,9 @@ function targetsSheet(){
 }
 function addFoodSheet(prefill){
   const p=prefill||{};
-  openSheet('Add food — '+nutrition.person.name,`
-    <label>Meal <select id="f-meal">${['Breakfast','Lunch','Dinner','Snacks'].map(m=>`<option>${m}</option>`).join('')}</select></label>
+  if(!p.meal){const h=new Date().getHours();p.meal=h<11?'Breakfast':h<15?'Lunch':h<21?'Dinner':'Snacks';}
+  openSheet((p.id?'Edit food — ':'Add food — ')+nutrition.person.name,`
+    <label>Meal <select id="f-meal">${['Breakfast','Lunch','Dinner','Snacks'].map(m=>`<option${p.meal===m?' selected':''}>${m}</option>`).join('')}</select></label>
     <div class="row"><button class="btn secondary" id="f-search-btn">Search</button>
     <button class="btn secondary" id="f-describe-btn">Describe</button></div>
     <div id="f-results"></div>
@@ -775,9 +826,13 @@ function addFoodSheet(prefill){
     <label>Protein (g) <input id="f-protein" type="number" step="0.1" value="${p.protein||''}"></label>
     <label>Carbs (g) <input id="f-carbs" type="number" step="0.1" value="${p.carbs||''}"></label>
     <label>Fat (g) <input id="f-fat" type="number" step="0.1" value="${p.fat||''}"></label>
+    <label>Portions eaten <input id="f-qty" type="number" step="0.25" value="${p.quantity||1}"></label>
+    <label>Portion unit <input id="f-unit" type="text" value="${esc(p.unit||'serving')}"></label>
+    <label>Grams (for search results, scales per-100g values) <input id="f-grams" type="number" placeholder="100"></label>
     <label><input id="f-save" type="checkbox" style="width:auto"> Save to quick add</label>
+    ${nutrition.savedFoods.length?`<h3>Quick add</h3>${nutrition.savedFoods.map(f=>`<button class="btn secondary" data-sheet-quick="${f.id}">${esc(f.name)} · ${f.calories} kcal</button>`).join(' ')}`:''}
     <p class="hint">Manual entry always works. Search uses Open Food Facts (per 100 g). Describe uses AI only if a key is configured on the server; otherwise enter your estimate here — check the numbers either way.</p>
-    <button class="btn" id="sheet-save">Add</button>`);
+    <button class="btn" id="sheet-save">${p.id?'Save changes':'Add'}</button>`);
   $('#f-search-btn').addEventListener('click',async()=>{
     const q=window.prompt('Search Open Food Facts:'); if(!q)return;
     try{ const r=await foodApi('/api/food-search?q='+encodeURIComponent(q));
@@ -787,25 +842,44 @@ function addFoodSheet(prefill){
         const x=r.results[Number(b.dataset.searchPick)];
         $('#f-name').value=x.name;$('#f-brand').value=x.brand;$('#f-cal').value=x.calories;
         $('#f-protein').value=x.protein;$('#f-carbs').value=x.carbs;$('#f-fat').value=x.fat;
-        toast('Filled per 100 g — adjust for your portion.');}));
+        window._ffBase=x;$('#f-grams').value=100;
+        toast('Filled per 100 g — set Grams to scale to your portion.');}));
     }catch(e){toast(e.message);}
   });
+  $('#f-grams').addEventListener('input',()=>{const x=window._ffBase;if(!x)return;
+    const g=Number($('#f-grams').value||100)/100;
+    $('#f-cal').value=Math.round(x.calories*g);$('#f-protein').value=Math.round(x.protein*g*10)/10;
+    $('#f-carbs').value=Math.round(x.carbs*g*10)/10;$('#f-fat').value=Math.round(x.fat*g*10)/10;});
+  document.querySelectorAll('[data-sheet-quick]').forEach(b=>b.addEventListener('click',async()=>{try{
+    await foodApi(`/api/nutrition/${nutrition.person.id}/quick-add`,'POST',{date:nutrition.date,savedFoodId:Number(b.dataset.sheetQuick),meal:$('#f-meal').value});
+    closeSheet();renderFood();toast('Added.');}catch(e){toast(e.message);}}));
   $('#f-describe-btn').addEventListener('click',async()=>{
     const text=window.prompt('Describe the meal in plain words:'); if(!text)return;
     try{ const r=await foodApi('/api/describe-food','POST',{text});
-      const x=(r.items||[])[0]; if(!x)throw new Error('No estimate returned.');
+      const items=r.items||[]; const x=items[0]; if(!x)throw new Error('No estimate returned.');
       $('#f-name').value=x.name||text;$('#f-cal').value=x.calories||'';
       $('#f-protein').value=x.protein||'';$('#f-carbs').value=x.carbs||'';$('#f-fat').value=x.fat||'';
-      toast(r.note);
+      if(items.length>1){$('#f-results').innerHTML='<p class="hint">AI estimate — check the numbers. '+
+        items.length+' items found:</p>'+items.map(i=>`<div class="hint">${esc(i.name)} · ${i.calories} kcal · P${i.protein} C${i.carbs} F${i.fat}</div>`).join('')+
+        `<button class="btn" id="f-add-all">Add all ${items.length} items</button>`;
+        $('#f-add-all').addEventListener('click',async()=>{try{
+          for(const i of items)await foodApi(`/api/nutrition/${nutrition.person.id}/food`,'POST',
+            {date:nutrition.date,meal:$('#f-meal').value,name:i.name,calories:i.calories,protein:i.protein,carbs:i.carbs,fat:i.fat,source:'ai'});
+          closeSheet();renderFood();toast('Added '+items.length+' items.');}catch(e){toast(e.message);}});}
+      toast(r.note||'AI estimate — check the numbers before saving.');
     }catch(e){toast(e.message); $('#f-name').value=text;}
   });
   $('#sheet-save').addEventListener('click',async()=>{try{
-    await foodApi(`/api/nutrition/${nutrition.person.id}/food`,'POST',{date:nutrition.date,
+    const qty=p.id?1:(Number($('#f-qty').value)||1);
+    const payload={date:nutrition.date,
       meal:$('#f-meal').value,name:$('#f-name').value,brand:$('#f-brand').value,
-      calories:Number($('#f-cal').value),protein:Number($('#f-protein').value),
-      carbs:Number($('#f-carbs').value),fat:Number($('#f-fat').value),
-      saveFood:$('#f-save').checked,source:'manual'});
-    closeSheet();renderFood();toast('Food logged.');}catch(e){toast(e.message);}});
+      calories:Math.round(Number($('#f-cal').value)*qty),protein:Math.round(Number($('#f-protein').value)*qty*10)/10,
+      carbs:Math.round(Number($('#f-carbs').value)*qty*10)/10,fat:Math.round(Number($('#f-fat').value)*qty*10)/10,
+      quantity:Number($('#f-qty').value)||1,unit:$('#f-unit').value||'serving',
+      saveFood:$('#f-save').checked,source:p.source||'manual'};
+    if(p.id)await foodApi(`/api/nutrition/${nutrition.person.id}/food/${p.id}`,'PUT',payload);
+    else await foodApi(`/api/nutrition/${nutrition.person.id}/food`,'POST',payload);
+    closeSheet();renderFood();toast(p.id?'Food updated.':'Food logged.');}catch(e){toast(e.message);}});
 }
 
 load().catch(() => toast('Could not reach the server. Is it running?'));

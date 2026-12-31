@@ -1209,6 +1209,20 @@ app.post('/api/nutrition/:id/weight',(req,res)=>{
   if(ex)ex.weight=weight; else data.weightEntries.push({id:data.nextWeightId++,kidId:kid.id,date:req.body.date,weight});
   save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
 });
+app.delete('/api/nutrition/:id/saved-food/:savedId',(req,res)=>{
+  const kid=personOr404(req,res); if(!kid)return;
+  const sf=data.savedFoods.find(f=>f.id===Number(req.params.savedId)&&f.kidId===kid.id);
+  if(!sf)return res.status(404).json({error:'Saved food not found.'});
+  data.savedFoods=data.savedFoods.filter(f=>f.id!==sf.id);save();
+  res.json({ok:true,nutrition:nutritionState(kid,req.body.date||dateKey(...Object.values(chicagoYMD(new Date()))))});
+});
+app.delete('/api/nutrition/:id/weight/:weightId',(req,res)=>{
+  const kid=personOr404(req,res); if(!kid)return;
+  const w=data.weightEntries.find(x=>x.id===Number(req.params.weightId)&&x.kidId===kid.id);
+  if(!w)return res.status(404).json({error:'Weigh-in not found.'});
+  data.weightEntries=data.weightEntries.filter(x=>x.id!==w.id);save();
+  res.json({ok:true,nutrition:nutritionState(kid,req.body.date||w.date)});
+});
 app.get('/api/food-search',async(req,res)=>{
     const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'Type a food to search.'});
   try{
