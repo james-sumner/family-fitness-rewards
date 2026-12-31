@@ -1,6 +1,6 @@
 // Family Fitness Rewards + Calorie Tracker — standalone self-hosted server.
 // Kids earn points with exercise and spend them in the Exchange.
-// Adults (James + Helen) get private nutrition pages; per-kid goals and
+// Everyone gets the same Food tab, no PIN gate; per-person goals and
 // a shared weekly family goal sit on top. Eating goals for kids are
 // positive/additive only — never calorie caps or weight.
 // Data lives in data.json (created from seed.json on first start).
@@ -649,7 +649,6 @@ function publicState() {
     kids: data.kids.map(({ nutrition, ...rest }) => ({ ...rest, hasNutrition: !!nutrition })),
     familyGoal: familyGoalState(week),
     memberGoals: memberGoalsState(week),
-    kidEatingGoals: KID_EATING_GOALS,
     rules: data.rules,
     exchangeItems: data.exchangeItems,
     weeklyEarned,
@@ -1036,7 +1035,7 @@ app.post('/api/settings/pin', (req, res) => {
 // ------------------------------------------------- combined app ----
 // Family goal contributions this week (Fri 7pm -> Fri 7pm Chicago):
 // workout = active minutes (minutes-basis) or 10 per rep-based session,
-// eating/habit goal check-in = 10, adult food-log day = 10 (max 1/day/person).
+// eating/habit goal check-in = 10, food-log day = 10 (max 1/day/person).
 // Points themselves never reward calories eaten or body weight.
 function familyGoalState(week) {
   const perPerson = {};
@@ -1051,11 +1050,11 @@ function familyGoalState(week) {
   for (const c of data.goalCheckIns) {
     const at = Date.parse(c.at); if (at >= week.start && at < week.end) add(c.kidId, 10);
   }
-  const adultDays = new Set();
+  const foodDays = new Set();
   for (const f of data.foodEntries) {
     const at = Date.parse(f.at); if (!(at >= week.start && at < week.end)) continue;
     const key = f.kidId + '|' + f.date;
-    if (!adultDays.has(key)) { adultDays.add(key); add(f.kidId, 10); }
+    if (!foodDays.has(key)) { foodDays.add(key); add(f.kidId, 10); }
   }
   const progress = Object.values(perPerson).reduce((a,b)=>a+b,0);
   return { ...data.familyGoal, progress, perPerson,
@@ -1078,10 +1077,6 @@ app.post('/api/family-goal', (req,res)=>{
   save(); res.json({ok:true,state:publicState()});
 });
 const GOAL_KINDS=['activity','eating','habit'];
-const KID_EATING_GOALS = [
-  'Protein at a meal', 'Fruit or vegetable', 'Drink water',
-  'Eat breakfast', 'Try a new food',
-];
 app.post('/api/member-goals',(req,res)=>{
   if(!requirePin(req,res))return;
   const kid=findKid(req.body.kidId); const title=String(req.body.title||'').trim();
@@ -1092,9 +1087,6 @@ app.post('/api/member-goals',(req,res)=>{
   if(!title||!(targetPerWeek>0))return res.status(400).json({error:'Enter a goal and times-per-week greater than 0.'});
   if(kind==='eating' && kid.role!=='adult' && !kid.eatingOptIn)
     return res.status(400).json({error:kid.name+' has not opted in to eating goals. Turn on eating opt-in in Edit first.'});
-  if (kind === 'eating' && kid.role !== 'adult' && !KID_EATING_GOALS.includes(title)) {
-    return res.status(400).json({error:'Choose a positive eating goal from the list.'});
-  }
   data.memberGoals.push({id:data.nextGoalId++,kidId:kid.id,title,kind,targetPerWeek,pointsReward,active:true,createdAt:new Date().toISOString()});
   save();res.json({ok:true,state:publicState()});
 });
@@ -1108,9 +1100,6 @@ app.post('/api/goal-checkins',(req,res)=>{
   const g=data.memberGoals.find(x=>x.id===Number(req.body.goalId)&&x.active);
   if(!g)return res.status(404).json({error:'Goal not found.'});
   const kid=findKid(g.kidId);
-  if (g.kind === 'eating' && kid.role !== 'adult' && (!kid.eatingOptIn || !KID_EATING_GOALS.includes(g.title))) {
-    return res.status(400).json({error:'This eating goal requires opt-in and an approved choice.'});
-  }
   data.goalCheckIns.push({id:data.nextCheckInId++,goalId:g.id,kidId:g.kidId,
     date:dateKey(...Object.values(chicagoYMD(new Date()))),at:new Date().toISOString()});
   const week=periodContaining('weekly',Date.now());
@@ -1122,16 +1111,11 @@ app.post('/api/goal-checkins',(req,res)=>{
   }
   save();res.json({ok:true,awarded,count,state:publicState()});
 });
-// Adult nutrition: PIN-gated (same parent PIN James/Helen use), never in publicState.
-function requireNutritionPin(req,res){
-  const pin=req.get('x-parent-pin')||(req.body&&req.body.pin);
-  if(pin===data.settings.parentPin)return true;
-  res.status(403).json({error:'Enter the parent PIN to open adult nutrition.'});return false;
-}
-function adultOr404(req,res){
+// Food tracking: same for everyone, no PIN gate (James, Dec 31, 2026).
+function personOr404(req,res){
   const kid=findKid(req.params.id);
   if(!kid){res.status(404).json({error:'Person not found.'});return null;}
-  if(kid.role!=='adult'){res.status(400).json({error:'Calorie tracking is adults-only. Kids get positive eating goals instead.'});return null;}
+  
   return kid;
 }
 const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'');
@@ -1149,12 +1133,12 @@ function nutritionState(kid,date){
     describeAvailable:!!(process.env.AI_API_KEY||process.env.OPENAI_API_KEY)};
 }
 app.get('/api/nutrition/:id',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   const date=validDate(req.query.date)?req.query.date:dateKey(...Object.values(chicagoYMD(new Date())));
   res.json(nutritionState(kid,date));
 });
 app.post('/api/nutrition/:id/targets',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   const protein=Number(req.body.protein),carbs=Number(req.body.carbs),fat=Number(req.body.fat);
   const cal=protein*4+carbs*4+fat*9;
   if(![protein,carbs,fat].every(v=>Number.isFinite(v)&&v>=0)||cal<800||cal>6000)
@@ -1172,7 +1156,7 @@ function parseFood(body){
     source:['manual','search','ai','saved'].includes(body.source)?body.source:'manual'};
 }
 app.post('/api/nutrition/:id/food',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   if(!validDate(req.body.date))return res.status(400).json({error:'Pick a date.'});
   let f;try{f=parseFood(req.body);}catch(e){return res.status(400).json({error:e.message});}
   data.foodEntries.push({id:data.nextFoodId++,kidId:kid.id,date:req.body.date,...f,at:new Date().toISOString()});
@@ -1184,21 +1168,21 @@ app.post('/api/nutrition/:id/food',(req,res)=>{
   save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
 });
 app.put('/api/nutrition/:id/food/:foodId',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   const entry=data.foodEntries.find(f=>f.id===Number(req.params.foodId)&&f.kidId===kid.id);
   if(!entry)return res.status(404).json({error:'Entry not found.'});
   try{Object.assign(entry,parseFood(req.body));}catch(e){return res.status(400).json({error:e.message});}
   save();res.json({ok:true,nutrition:nutritionState(kid,entry.date)});
 });
 app.delete('/api/nutrition/:id/food/:foodId',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   const entry=data.foodEntries.find(f=>f.id===Number(req.params.foodId)&&f.kidId===kid.id);
   if(!entry)return res.status(404).json({error:'Entry not found.'});
   data.foodEntries=data.foodEntries.filter(f=>f.id!==entry.id);save();
   res.json({ok:true,nutrition:nutritionState(kid,entry.date)});
 });
 app.post('/api/nutrition/:id/copy-previous',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   if(!validDate(req.body.date))return res.status(400).json({error:'Pick a date.'});
   const [y,m,d]=req.body.date.split('-').map(Number);const prev=shiftDate(y,m,d,-1);
   const prevKey=dateKey(prev.year,prev.month,prev.day);
@@ -1208,7 +1192,7 @@ app.post('/api/nutrition/:id/copy-previous',(req,res)=>{
   save();res.json({ok:true,copied:src.length,nutrition:nutritionState(kid,req.body.date)});
 });
 app.post('/api/nutrition/:id/quick-add',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   const sf=data.savedFoods.find(f=>f.id===Number(req.body.savedFoodId)&&f.kidId===kid.id);
   if(!sf||!validDate(req.body.date))return res.status(400).json({error:'Saved food or date missing.'});
   sf.timesUsed++;sf.lastUsedAt=new Date().toISOString();
@@ -1218,7 +1202,7 @@ app.post('/api/nutrition/:id/quick-add',(req,res)=>{
   save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
 });
 app.post('/api/nutrition/:id/weight',(req,res)=>{
-  if(!requireNutritionPin(req,res))return; const kid=adultOr404(req,res); if(!kid)return;
+  const kid=personOr404(req,res); if(!kid)return;
   const weight=Number(req.body.weight);
   if(!validDate(req.body.date)||!Number.isFinite(weight)||weight<=0)return res.status(400).json({error:'Enter a date and weight.'});
   const ex=data.weightEntries.find(w=>w.kidId===kid.id&&w.date===req.body.date);
@@ -1226,8 +1210,7 @@ app.post('/api/nutrition/:id/weight',(req,res)=>{
   save();res.json({ok:true,nutrition:nutritionState(kid,req.body.date)});
 });
 app.get('/api/food-search',async(req,res)=>{
-  if(!requireNutritionPin(req,res))return;
-  const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'Type a food to search.'});
+    const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'Type a food to search.'});
   try{
     const url='https://search.openfoodfacts.org/search?q='+encodeURIComponent(q)+'&page_size=10&fields=product_name,brands,nutriments,serving_size';
     const r=await fetch(url,{headers:{'User-Agent':'FamilyFitnessCombined/1.0 (self-hosted family app)'}});
@@ -1242,8 +1225,7 @@ app.get('/api/food-search',async(req,res)=>{
   }catch(e){res.status(502).json({error:'Food search unavailable ('+e.message+'). Use Manual instead.'});}
 });
 app.post('/api/describe-food',async(req,res)=>{
-  if(!requireNutritionPin(req,res))return;
-  const key=process.env.AI_API_KEY||process.env.OPENAI_API_KEY;
+    const key=process.env.AI_API_KEY||process.env.OPENAI_API_KEY;
   if(!key)return res.status(501).json({error:'No AI key configured on this server. Describe is manual here: type your best estimate in Manual — it is labeled and editable. Set AI_API_KEY (and optionally AI_API_URL/AI_MODEL) to enable AI estimates.'});
   try{
     const base=process.env.AI_API_URL||'https://api.openai.com/v1/chat/completions';

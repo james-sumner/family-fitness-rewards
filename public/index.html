@@ -9,7 +9,7 @@
 <body>
 <header class="banner">
   <h1>🏃 Family Fitness + Food</h1>
-  <p class="tagline">Exercise earns points. Goals move the family bar. <strong>Adults track food privately.</strong></p>
+  <p class="tagline">Exercise earns points. Goals move the family bar. <strong>Everyone tracks food the same way.</strong></p>
 </header>
 
 <nav class="tabs" role="tablist">
@@ -90,9 +90,8 @@
     <div class="card form">
       <h3>Add a goal (parent PIN)</h3>
       <label>Person <select id="goal-kid"></select></label>
+      <label>Goal <input id="goal-title" type="text" placeholder="e.g. Protein at breakfast"></label>
       <label>Kind <select id="goal-kind"><option value="activity">Activity</option><option value="eating">Eating (opt-in only)</option><option value="habit">Habit</option></select></label>
-      <label id="goal-custom">Goal <input id="goal-title" type="text" placeholder="e.g. Walk after dinner"></label>
-      <label id="goal-positive" class="hidden">Goal <select id="goal-choice"></select></label>
       <label>Times per week <input id="goal-target" type="number" min="1" value="4"></label>
       <label>Points when reached <input id="goal-points" type="number" min="0" value="10"></label>
       <button id="save-goal-btn" class="btn">Save goal</button>
@@ -102,13 +101,13 @@
       <label>Title <input id="fg-title" type="text"></label>
       <label>Target (family contributions) <input id="fg-target" type="number" min="1"></label>
       <label>Reward <input id="fg-reward" type="text" placeholder="e.g. Family movie night"></label>
-      <p class="hint">Counts everyone, however they contribute, Fri 7pm–Fri 7pm: active minutes, 10 per rep-workout session, 10 per goal check-in, 10 per adult food-log day.</p>
+      <p class="hint">Counts everyone, however they contribute, Fri 7pm–Fri 7pm: active minutes, 10 per rep-workout session, 10 per goal check-in, 10 per food-log day.</p>
       <button id="save-fg-btn" class="btn">Save family goal</button>
     </div>
   </section>
 
   <section id="tab-food" class="panel">
-    <h2>Food — adults</h2>
+    <h2>Food</h2>
     <p class="hint">James and Helen each have a private page (parent PIN). Kids do not track calories — their eating goals live on the Goals tab.</p>
     <div class="row"><select id="food-person"></select><input id="food-date" type="date"><button id="food-unlock" class="btn">Open</button></div>
     <div id="food-body"><p class="hint">Pick a person and tap Open.</p></div>

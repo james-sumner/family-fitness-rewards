@@ -195,7 +195,7 @@ not appear in the other.
 - **Shared family goal** on the Family tab and Goals tab: one weekly bar
   (Friday 7:00 PM → Friday 7:00 PM, America/Chicago) counting everyone
   however they contribute — active minutes, 10 per rep-workout session,
-  10 per goal check-in, 10 per adult food-log day. Title, target, and
+  10 per goal check-in, 10 per food-log day. Title, target, and
   reward are editable in the Goals tab (parent PIN). Default suggestion:
   "Family active week", 1,000 contributions, "Family movie night".
 - **Per-person goals** (Goals tab): a parent sets activity, habit, or
@@ -207,16 +207,15 @@ not appear in the other.
   have no eating section. Goal points are spendable; they do not count
   on the leaderboard (base workout points + parent adjustments only,
   as before).
-- **Food tab (adults only, parent PIN):** James and Helen each have a
-  private nutrition page — macro-first targets (calories auto-calculate
+- **Food tab (same for everyone, no PIN):** each person has their own
+  nutrition page — macro-first targets (calories auto-calculate
   at 4/4/9 kcal/g), Breakfast/Lunch/Dinner/Snacks, Add food via Open
   Food Facts search (per 100 g, community data), Describe, Manual, and
   Quick add of saved foods, copy previous day, last-14-days chart, and
   one weigh-in per day. James's targets migrate in as 210/140/95 g
   (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
   migration with nothing pre-filled — she sets her own targets.
-  Nutrition data is never sent in the public family state; the Food
-  endpoints require the parent PIN.
+  Nutrition data is never sent in the public family state.
 - **Describe without AI:** this self-hosted app has no Muse AI.
   Describe returns a clear fallback to manual estimate entry unless
   `AI_API_KEY` (optionally `AI_API_URL`, `AI_MODEL`) is set in the

@@ -518,7 +518,7 @@ document.addEventListener('click', async (ev) => {
         <label>Card color <input id="sheet-color" type="color" value="${esc(kid.color)}"></label>
         <label>Points multiplier <input id="sheet-mult" type="number" min="0.1" step="0.1" value="${mult}"></label>
         <p class="hint">A multiplier above 1 helps a younger kid keep up: at 2×, a 5-point workout earns 10 points. It applies only to workouts — not to parent adjustments, bonuses, or exchange purchases — and it never counts on the leaderboard, which uses base points.</p>
-        <label>Role <select id="sheet-role"><option value="kid"${kid.role==='adult'?'':' selected'}>Kid</option><option value="adult"${kid.role==='adult'?' selected':''}>Adult (food tracking)</option></select></label>
+        <label>Role <select id="sheet-role"><option value="kid"${kid.role==='adult'?'':' selected'}>Kid</option><option value="adult"${kid.role==='adult'?' selected':''}>Adult</option></select></label>
         <label><input id="sheet-eating" type="checkbox" style="width:auto" ${kid.eatingOptIn?'checked':''}> Eating goals opt-in (voluntary)</label>
         <button class="btn" id="sheet-save">Save</button>`);
       $('#sheet-save').addEventListener('click', async () => {
@@ -637,20 +637,10 @@ function familyGoalHtml(){
     <div class="hint">Reward: <strong>${esc(fg.reward||'—')}</strong> · ${esc(fg.weekLabel)}<br>${contrib}</div></div>`;
 }
 function renderFamilyGoal(){ const el=$('#family-goal'); if(el) el.innerHTML=familyGoalHtml(); }
-function updateGoalChoices() {
-  const person = state.kids.find(k => k.id === Number($('#goal-kid').value));
-  const limited = $('#goal-kind').value === 'eating' && person?.role !== 'adult';
-  $('#goal-custom').classList.toggle('hidden', limited);
-  $('#goal-positive').classList.toggle('hidden', !limited);
-}
-$('#goal-kind').addEventListener('change', updateGoalChoices);
-$('#goal-kid').addEventListener('change', updateGoalChoices);
 function renderGoals(){
   const fgEl=$('#goals-family'); if(fgEl) fgEl.innerHTML=familyGoalHtml();
   const sel=$('#goal-kid');
   if(sel && document.activeElement!==sel) sel.innerHTML=state.kids.map(k=>`<option value="${k.id}">${esc(k.name)}${k.role==='adult'?' (adult)':''}${k.eatingOptIn?' · eating opt-in':''}</option>`).join('');
-  $('#goal-choice').innerHTML = state.kidEatingGoals.map(title => `<option>${esc(title)}</option>`).join('');
-  updateGoalChoices();
   const fg=state.familyGoal;
   if(fg){ if(document.activeElement!==$('#fg-title'))$('#fg-title').value=fg.title;
     if(document.activeElement!==$('#fg-target'))$('#fg-target').value=fg.target;
@@ -667,8 +657,7 @@ function renderGoals(){
 }
 $('#save-goal-btn').addEventListener('click',async()=>{
   const pin=askPin(); if(pin===null)return;
-  const title = $('#goal-positive').classList.contains('hidden') ? $('#goal-title').value : $('#goal-choice').value;
-  try{ await api('/api/member-goals',{kidId:Number($('#goal-kid').value),title,
+  try{ await api('/api/member-goals',{kidId:Number($('#goal-kid').value),title:$('#goal-title').value,
     kind:$('#goal-kind').value,targetPerWeek:Number($('#goal-target').value),
     pointsReward:Number($('#goal-points').value),pin});
     $('#goal-title').value=''; renderAll(); toast('Goal saved.');
@@ -690,21 +679,19 @@ document.addEventListener('click',async(ev)=>{
     try{ await apiMethod('/api/member-goals/'+del.dataset.goalDel,'DELETE',{pin}); renderAll(); toast('Goal removed.'); }
     catch(e){toast(e.message);} }
 });
-// Food tab (adults, PIN held only in sessionStorage for this tab session)
+// Food tab (same for everyone, no PIN gate)
 let nutrition=null;
-function foodPin(){ let p=sessionStorage.getItem('ffPin'); if(!p){p=askPin(); if(p)sessionStorage.setItem('ffPin',p);} return p; }
 async function foodApi(path,method,body){
   const res=await fetch(path,{method:method||(body?'POST':'GET'),
-    headers:{'Content-Type':'application/json','x-parent-pin':foodPin()||''},
+    headers:{'Content-Type':'application/json'},
     body:body?JSON.stringify(body):undefined});
   const j=await res.json().catch(()=>({}));
-  if(!res.ok){ if(res.status===403)sessionStorage.removeItem('ffPin'); throw new Error(j.error||'Something went wrong.'); }
+  if(!res.ok){ throw new Error(j.error||'Something went wrong.'); }
   if(j.nutrition)nutrition=j.nutrition; return j;
 }
 function renderFoodPicker(){
   const sel=$('#food-person'); if(!sel)return;
-  const adults=state.kids.filter(k=>k.role==='adult');
-  if(document.activeElement!==sel) sel.innerHTML=adults.map(k=>`<option value="${k.id}">${esc(k.name)}</option>`).join('');
+  if(document.activeElement!==sel) sel.innerHTML=state.kids.map(k=>`<option value="${k.id}">${esc(k.name)}</option>`).join('');
   const d=$('#food-date'); if(d&&!d.value)d.value=new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'});
 }
 async function openFood(){
