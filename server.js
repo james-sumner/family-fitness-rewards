@@ -1278,11 +1278,26 @@ app.post('/api/nutrition/:id/log-meal',(req,res)=>{
   const meal=data.savedMeals.find(m=>m.id===Number(req.body.savedMealId));
   if(!meal||!validDate(req.body.date))return res.status(400).json({error:'Saved meal or date missing.'});
   const slot=['Breakfast','Lunch','Dinner','Snacks'].includes(req.body.meal)?req.body.meal:'Dinner';
-  for(const i of meal.items)data.foodEntries.push({id:data.nextFoodId++,kidId:kid.id,date:req.body.date,
-    meal:slot,name:i.name,brand:i.brand||'',calories:i.calories,protein:i.protein,carbs:i.carbs,fat:i.fat,
-    quantity:i.quantity||1,unit:i.unit||'serving',source:'saved-meal',at:new Date().toISOString()});
+  // Optional per-item amounts for this logging: [{index,quantity}].
+  // Macros scale in proportion to the saved amount; quantity 0 skips.
+  const overrides={};
+  if(Array.isArray(req.body.quantities))for(const q of req.body.quantities)
+    if(Number.isFinite(Number(q.quantity)))overrides[Number(q.index)]=Number(q.quantity);
+  let logged=0;
+  meal.items.forEach((i,idx)=>{
+    const baseQty=i.quantity||1;
+    const qty=idx in overrides?overrides[idx]:baseQty;
+    if(!(qty>0))return;
+    const s=qty/baseQty;
+    data.foodEntries.push({id:data.nextFoodId++,kidId:kid.id,date:req.body.date,
+      meal:slot,name:i.name,brand:i.brand||'',
+      calories:Math.round(i.calories*s),protein:Math.round(i.protein*s*10)/10,
+      carbs:Math.round(i.carbs*s*10)/10,fat:Math.round(i.fat*s*10)/10,
+      quantity:qty,unit:i.unit||'serving',source:'saved-meal',at:new Date().toISOString()});
+    logged++;});
+  if(!logged)return res.status(400).json({error:'Every amount was zero — nothing to log.'});
   meal.timesUsed++;meal.lastUsedAt=new Date().toISOString();save();
-  res.json({ok:true,logged:meal.items.length,nutrition:nutritionState(kid,req.body.date)});
+  res.json({ok:true,logged,nutrition:nutritionState(kid,req.body.date)});
 });
 app.delete('/api/nutrition/:id/saved-meals/:mealId',(req,res)=>{
   const kid=personOr404(req,res); if(!kid)return;

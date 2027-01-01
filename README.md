@@ -216,6 +216,9 @@ not appear in the other.
   (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
   migration with nothing pre-filled — she sets her own targets.
   Nutrition data is never sent in the public family state.
+- **Per-item amounts when logging a saved meal:** Log asks how much
+  of each item this time (defaults to the saved amount, 0 skips);
+  macros scale proportionally — e.g. bagel 0.5, sausage 3.1 oz.
 - **Serving-size units:** when Open Food Facts knows the serving
   (e.g. "1 bagel (95 g)"), scans/searches fill per that serving with
   the unit named (bagel/slice/can); enter 0.5 for half. A custom unit

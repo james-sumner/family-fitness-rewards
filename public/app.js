@@ -770,9 +770,33 @@ function renderFood(){
     const name=window.prompt('Name this meal (e.g. "Taco night", "Usual breakfast"):'); if(!name)return;
     try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals`,'POST',{name,fromDate:n.date,fromMeal:b.dataset.saveMeal,date:n.date});
       renderFood();toast('Meal saved — log it anytime from Saved meals.');}catch(e){toast(e.message);}}));
-  el.querySelectorAll('[data-log-meal]').forEach(b=>b.addEventListener('click',async()=>{try{
-    const r=await foodApi(`/api/nutrition/${n.person.id}/log-meal`,'POST',{date:n.date,savedMealId:Number(b.dataset.logMeal),meal:b.dataset.mealSlot});
-    renderFood();toast('Logged '+r.logged+' items to '+b.dataset.mealSlot+'.');}catch(e){toast(e.message);}}));
+  el.querySelectorAll('[data-log-meal]').forEach(b=>b.addEventListener('click',()=>{
+    const meal=(n.savedMeals||[]).find(m=>m.id===Number(b.dataset.logMeal));
+    if(!meal)return;
+    const slot=b.dataset.mealSlot;
+    openSheet('Log '+meal.name+' — '+slot,`
+      <p class="hint">How much of each this time? Amounts start at what you saved; change any of them (0 skips an item). Macros scale with the amount.</p>
+      ${meal.items.map((i,idx)=>`<label>${esc(i.name)} <span class="hint">(${i.calories} kcal per ${i.quantity||1} ${esc(i.unit||'serving')})</span>
+        <input type="number" step="any" min="0" data-log-qty="${idx}" value="${i.quantity||1}" style="width:90px"> ${esc(i.unit||'serving')}
+        <span class="hint" data-log-scaled="${idx}"></span></label>`).join('')}
+      <p class="hint" id="log-meal-total"></p>
+      <button class="btn" id="sheet-save">Log to ${slot}</button>`);
+    const upd=()=>{let tot=0;
+      meal.items.forEach((i,idx)=>{
+        const q=Number(document.querySelector(`[data-log-qty="${idx}"]`).value)||0;
+        const s=q/(i.quantity||1); const cal=Math.round(i.calories*s); tot+=cal;
+        document.querySelector(`[data-log-scaled="${idx}"]`).textContent=
+          q>0?'= '+cal+' kcal · P'+Math.round(i.protein*s*10)/10+' C'+Math.round(i.carbs*s*10)/10+' F'+Math.round(i.fat*s*10)/10:'(skipped)';});
+      $('#log-meal-total').textContent='Total: '+tot+' kcal';};
+    document.querySelectorAll('[data-log-qty]').forEach(inp=>inp.addEventListener('input',upd));upd();
+    $('#sheet-save').addEventListener('click',async()=>{try{
+      const quantities=meal.items.map((i,idx)=>({index:idx,
+        quantity:Number(document.querySelector(`[data-log-qty="${idx}"]`).value)||0}));
+      const r=await foodApi(`/api/nutrition/${n.person.id}/log-meal`,'POST',
+        {date:n.date,savedMealId:meal.id,meal:slot,quantities});
+      closeSheet();renderFood();toast('Logged '+r.logged+' items to '+slot+'.');
+    }catch(e){toast(e.message);}});
+  }));
   el.querySelectorAll('[data-meal-del]').forEach(b=>b.addEventListener('click',async()=>{
     if(!window.confirm('Delete this saved meal for the whole family?'))return;
   document.querySelectorAll('[data-meal-add-item]').forEach(b=>b.addEventListener('click',()=>
