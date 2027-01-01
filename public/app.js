@@ -831,6 +831,29 @@ function targetsSheet(){
       startWeight:Number($('#t-start').value)||null,goalWeight:Number($('#t-goal').value)||null});
     closeSheet();renderFood();toast('Targets saved.');}catch(e){toast(e.message);}});
 }
+// Units of measure: nutrition is entered per a base amount+unit, then
+// scaled by how much was eaten, converting within weight/volume groups.
+const FF_UNITS=[
+  {id:'serving',label:'serving',group:'count',factor:1},
+  {id:'piece',label:'piece',group:'count',factor:1},
+  {id:'g',label:'gram (g)',group:'weight',factor:1},
+  {id:'oz',label:'ounce (oz)',group:'weight',factor:28.3495},
+  {id:'lb',label:'pound (lb)',group:'weight',factor:453.592},
+  {id:'kg',label:'kilogram (kg)',group:'weight',factor:1000},
+  {id:'ml',label:'milliliter (ml)',group:'volume',factor:1},
+  {id:'floz',label:'fluid ounce (fl oz)',group:'volume',factor:29.5735},
+  {id:'cup',label:'cup',group:'volume',factor:236.588},
+  {id:'tbsp',label:'tablespoon (tbsp)',group:'volume',factor:14.7868},
+  {id:'tsp',label:'teaspoon (tsp)',group:'volume',factor:4.92892},
+  {id:'l',label:'liter (L)',group:'volume',factor:1000}];
+function ffUnit(id){return FF_UNITS.find(u=>u.id===id)||FF_UNITS[0];}
+function ffScale(baseQty,baseUnit,eatenQty,eatenUnit){
+  const b=ffUnit(baseUnit),e=ffUnit(eatenUnit);
+  if(b.group!==e.group)return null;
+  if(!(baseQty>0)||!(eatenQty>0))return null;
+  return (eatenQty*e.factor)/(baseQty*b.factor);}
+function ffUnitOptions(selected){return FF_UNITS.map(u=>
+  `<option value="${u.id}"${u.id===selected?' selected':''}>${u.label}</option>`).join('');}
 function addFoodSheet(prefill){
   const p=prefill||{};
   if(!p.meal){const h=new Date().getHours();p.meal=h<11?'Breakfast':h<15?'Lunch':h<21?'Dinner':'Snacks';}
@@ -845,9 +868,13 @@ function addFoodSheet(prefill){
     <label>Protein (g) <input id="f-protein" type="number" step="0.1" value="${p.protein||''}"></label>
     <label>Carbs (g) <input id="f-carbs" type="number" step="0.1" value="${p.carbs||''}"></label>
     <label>Fat (g) <input id="f-fat" type="number" step="0.1" value="${p.fat||''}"></label>
-    <label>Portions eaten <input id="f-qty" type="number" step="0.25" value="${p.quantity||1}"></label>
-    <label>Portion unit <input id="f-unit" type="text" value="${esc(p.unit||'serving')}"></label>
-    <label>Grams (for search results, scales per-100g values) <input id="f-grams" type="number" placeholder="100"></label>
+    <div class="card"><h3>Unit of measure</h3>
+    <p class="hint">Enter the nutrition above as it reads on the label — per ounce, per gram, per fluid ounce, per serving — then say how much you ate. The math (including oz ↔ g and fl oz ↔ cup conversions) is done for you.</p>
+    <label>Nutrition above is per <input id="f-base-qty" type="number" step="any" value="1" style="width:80px">
+      <select id="f-base-unit">${ffUnitOptions('serving')}</select></label>
+    <label>I ate <input id="f-qty" type="number" step="any" value="${p.quantity||1}" style="width:80px">
+      <select id="f-unit">${ffUnitOptions(FF_UNITS.some(u=>u.id===p.unit)?p.unit:'serving')}</select></label>
+    <p class="hint" id="f-scaled"></p></div>
     <label><input id="f-save" type="checkbox" style="width:auto"> Save to quick add</label>
     ${nutrition.savedFoods.length?`<h3>Quick add</h3>${nutrition.savedFoods.map(f=>`<button class="btn secondary" data-sheet-quick="${f.id}">${esc(f.name)} · ${f.calories} kcal</button>`).join(' ')}`:''}
     <p class="hint">Manual entry always works. Search uses Open Food Facts (per 100 g). Describe uses AI only if a key is configured on the server; otherwise enter your estimate here — check the numbers either way.</p>
@@ -861,14 +888,21 @@ function addFoodSheet(prefill){
         const x=r.results[Number(b.dataset.searchPick)];
         $('#f-name').value=x.name;$('#f-brand').value=x.brand;$('#f-cal').value=x.calories;
         $('#f-protein').value=x.protein;$('#f-carbs').value=x.carbs;$('#f-fat').value=x.fat;
-        window._ffBase=x;$('#f-grams').value=100;
-        toast('Filled per 100 g — set Grams to scale to your portion.');}));
+        $('#f-base-qty').value=100;$('#f-base-unit').value='g';
+        $('#f-qty').value=100;$('#f-unit').value='g';updScaled();
+        toast('Filled per 100 g — set how much you ate, in grams or ounces.');}));
     }catch(e){toast(e.message);}
   });
-  $('#f-grams').addEventListener('input',()=>{const x=window._ffBase;if(!x)return;
-    const g=Number($('#f-grams').value||100)/100;
-    $('#f-cal').value=Math.round(x.calories*g);$('#f-protein').value=Math.round(x.protein*g*10)/10;
-    $('#f-carbs').value=Math.round(x.carbs*g*10)/10;$('#f-fat').value=Math.round(x.fat*g*10)/10;});
+  const updScaled=()=>{const s=ffScale(Number($('#f-base-qty').value),$('#f-base-unit').value,
+      Number($('#f-qty').value),$('#f-unit').value);
+    $('#f-scaled').textContent=s===null
+      ?'Units do not convert (weight vs volume vs serving) — pick matching kinds.'
+      :'You ate: '+Math.round(Number($('#f-cal').value||0)*s)+' kcal · P'+
+       Math.round(Number($('#f-protein').value||0)*s*10)/10+' C'+
+       Math.round(Number($('#f-carbs').value||0)*s*10)/10+' F'+
+       Math.round(Number($('#f-fat').value||0)*s*10)/10;};
+  ['f-base-qty','f-base-unit','f-qty','f-unit','f-cal','f-protein','f-carbs','f-fat']
+    .forEach(id=>$('#'+id).addEventListener('input',updScaled));updScaled();
   document.querySelectorAll('[data-sheet-quick]').forEach(b=>b.addEventListener('click',async()=>{try{
     await foodApi(`/api/nutrition/${nutrition.person.id}/quick-add`,'POST',{date:nutrition.date,savedFoodId:Number(b.dataset.sheetQuick),meal:$('#f-meal').value});
     closeSheet();renderFood();toast('Added.');}catch(e){toast(e.message);}}));
@@ -889,12 +923,14 @@ function addFoodSheet(prefill){
     }catch(e){toast(e.message); $('#f-name').value=text;}
   });
   $('#sheet-save').addEventListener('click',async()=>{try{
-    const qty=p.id?1:(Number($('#f-qty').value)||1);
+    const scale=p.id?1:ffScale(Number($('#f-base-qty').value),$('#f-base-unit').value,
+      Number($('#f-qty').value),$('#f-unit').value);
+    if(scale===null)throw new Error('Units do not convert — nutrition per and amount eaten must both be weight, both volume, or both servings.');
     const payload={date:nutrition.date,
       meal:$('#f-meal').value,name:$('#f-name').value,brand:$('#f-brand').value,
-      calories:Math.round(Number($('#f-cal').value)*qty),protein:Math.round(Number($('#f-protein').value)*qty*10)/10,
-      carbs:Math.round(Number($('#f-carbs').value)*qty*10)/10,fat:Math.round(Number($('#f-fat').value)*qty*10)/10,
-      quantity:Number($('#f-qty').value)||1,unit:$('#f-unit').value||'serving',
+      calories:Math.round(Number($('#f-cal').value)*scale),protein:Math.round(Number($('#f-protein').value)*scale*10)/10,
+      carbs:Math.round(Number($('#f-carbs').value)*scale*10)/10,fat:Math.round(Number($('#f-fat').value)*scale*10)/10,
+      quantity:Number($('#f-qty').value)||1,unit:ffUnit($('#f-unit').value).label,
       saveFood:$('#f-save').checked,source:p.source||'manual'};
     if(p.id)await foodApi(`/api/nutrition/${nutrition.person.id}/food/${p.id}`,'PUT',payload);
     else await foodApi(`/api/nutrition/${nutrition.person.id}/food`,'POST',payload);

@@ -216,6 +216,11 @@ not appear in the other.
   (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
   migration with nothing pre-filled — she sets her own targets.
   Nutrition data is never sent in the public family state.
+- **Units of measure:** nutrition can be entered per serving, piece,
+  gram, ounce, pound, kilogram, milliliter, fluid ounce, cup,
+  tablespoon, teaspoon, or liter; enter how much was eaten (any unit
+  in the same weight/volume group) and calories/macros scale with
+  conversion. Search results start as per 100 g.
 - **Saved meals:** log a meal once, tap "Save as meal", name it;
   after that anyone logs the whole meal (all items and macros) in one
   tap to any day/meal slot. Saved meals are shared by the whole family.
