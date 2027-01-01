@@ -799,6 +799,8 @@ function renderFood(){
   }));
   el.querySelectorAll('[data-meal-del]').forEach(b=>b.addEventListener('click',async()=>{
     if(!window.confirm('Delete this saved meal for the whole family?'))return;
+    try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals/${b.dataset.mealDel}`,'DELETE',{date:n.date});
+      renderFood();toast('Saved meal deleted.');}catch(e){toast(e.message);}}));
   document.querySelectorAll('[data-meal-add-item]').forEach(b=>b.addEventListener('click',()=>
     addFoodSheet({savedMealId:Number(b.dataset.mealAddItem),savedMealName:b.dataset.mealName})));
   document.querySelectorAll('[data-meal-item-del]').forEach(b=>b.addEventListener('click',async()=>{
@@ -811,8 +813,7 @@ function renderFood(){
       renderFood();
       addFoodSheet({savedMealId:r.savedMeal.id,savedMealName:r.savedMeal.name});
     }catch(e){toast(e.message);}});
-    try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals/${b.dataset.mealDel}`,'DELETE',{date:n.date});
-      renderFood();toast('Saved meal deleted.');}catch(e){toast(e.message);}}));
+
   el.querySelectorAll('[data-food-edit]').forEach(b=>b.addEventListener('click',()=>{
     const f=n.entries.find(x=>x.id===Number(b.dataset.foodEdit)); if(f)addFoodSheet(f);}));
   el.querySelectorAll('[data-weight-del]').forEach(b=>b.addEventListener('click',async()=>{try{
