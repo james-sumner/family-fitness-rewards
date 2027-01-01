@@ -3,8 +3,11 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background:
 .banner { background: #111827; color: #fff; padding: 18px 16px 14px; text-align: center; }
 .banner h1 { margin: 0; font-size: 1.4rem; }
 .tagline { margin: 6px 0 0; color: #d1d5db; font-size: 0.95rem; }
-.tabs { display: flex; position: sticky; top: 0; background: #fff; border-bottom: 1px solid #e5e7eb; z-index: 10; }
-.tab { flex: 1; padding: 12px 4px; border: none; background: none; font-size: 1rem; color: #6b7280; border-bottom: 3px solid transparent; cursor: pointer; }
+html, body { max-width: 100%; overflow-x: hidden; }
+*, *::before, *::after { box-sizing: border-box; }
+.tabs { display: flex; flex-wrap: wrap; max-width: 100%; position: sticky; top: 0; background: #fff; border-bottom: 1px solid #e5e7eb; z-index: 10; }
+.tab { flex: 1 1 auto; min-width: 0; padding: 12px 6px; border: none; background: none; font-size: 0.95rem; white-space: nowrap; color: #6b7280; border-bottom: 3px solid transparent; cursor: pointer; }
+@media (max-width: 480px) { .tab { flex: 1 1 25%; font-size: 0.9rem; padding: 10px 2px; } }
 .tab.active { color: #111827; font-weight: 700; border-bottom-color: #2563eb; }
 main { max-width: 720px; margin: 0 auto; padding: 16px; }
 .panel { display: none; }
@@ -57,3 +60,5 @@ input[type="color"] { padding: 2px; height: 40px; }
 .progress { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; margin: 3px 0 8px; }
 .progress-fill { height: 100%; background: var(--c, #3b82f6); border-radius: 4px; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 16px; border-radius: 8px; z-index: 30; max-width: 90vw; text-align: center; }
+
+img, table, input, select, textarea, button { max-width: 100%; }
