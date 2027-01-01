@@ -732,10 +732,12 @@ function renderFood(){
   <div class="card" style="margin-top:14px"><h3>Saved meals</h3>
     ${n.savedMeals&&n.savedMeals.length?n.savedMeals.map(m=>`<div style="margin-bottom:8px"><strong>${esc(m.name)}</strong>
       <span class="hint">${m.totals.calories} kcal · P${Math.round(m.totals.protein)} C${Math.round(m.totals.carbs)} F${Math.round(m.totals.fat)} · ${m.items.length} item${m.items.length===1?'':'s'}${m.timesUsed?` · logged ${m.timesUsed}×`:''}</span><br>
-      <span class="hint">${m.items.map(i=>esc(i.name)).join(', ')}</span><br>
+      <span class="hint">${m.items.map((i,idx)=>esc(i.name)+' ('+(i.quantity||1)+' '+esc(i.unit||'serving')+') <button class="btn ghost" data-meal-item-del="${m.id}:${idx}" title="Remove item">×</button>').join(', ')||'No items yet — add some.'}</span><br>
+      <button class="btn secondary" data-meal-add-item="${m.id}" data-meal-name="${esc(m.name)}">+ Add item (scan/search/manual)</button><br>
       ${['Breakfast','Lunch','Dinner','Snacks'].map(slot=>`<button class="btn secondary" data-log-meal="${m.id}" data-meal-slot="${slot}">Log ${slot}</button>`).join(' ')}
       <button class="btn ghost" data-meal-del="${m.id}">Delete</button></div>`).join('')
-    :'<p class="hint">No saved meals yet. Log a meal once, tap "Save as meal" on it, and after that it is one tap — macros and all. Saved meals are shared by the whole family.</p>'}
+    :'<p class="hint">No saved meals yet. Log a meal once and tap "Save as meal", or start one below and add items by scanning. Saved meals are shared by the whole family.</p>'}
+    <button class="btn secondary" id="new-saved-meal">+ New saved meal</button>
   </div>
   <div class="card" style="margin-top:14px"><h3>Last 14 days</h3>
     <div style="display:flex;align-items:flex-end;gap:3px;height:80px">${n.last14.map(d=>
@@ -773,6 +775,18 @@ function renderFood(){
     renderFood();toast('Logged '+r.logged+' items to '+b.dataset.mealSlot+'.');}catch(e){toast(e.message);}}));
   el.querySelectorAll('[data-meal-del]').forEach(b=>b.addEventListener('click',async()=>{
     if(!window.confirm('Delete this saved meal for the whole family?'))return;
+  document.querySelectorAll('[data-meal-add-item]').forEach(b=>b.addEventListener('click',()=>
+    addFoodSheet({savedMealId:Number(b.dataset.mealAddItem),savedMealName:b.dataset.mealName})));
+  document.querySelectorAll('[data-meal-item-del]').forEach(b=>b.addEventListener('click',async()=>{
+    const [mid,idx]=b.dataset.mealItemDel.split(':');
+    try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals/${mid}/items/${idx}`,'DELETE',{date:n.date});
+      renderFood(); }catch(e){toast(e.message);}}));
+  const nsm=$('#new-saved-meal'); if(nsm)nsm.addEventListener('click',async()=>{
+    const name=window.prompt('Name the saved meal (e.g. Bagel breakfast):'); if(!name)return;
+    try{ const r=await foodApi(`/api/nutrition/${n.person.id}/saved-meals`,'POST',{name,date:n.date});
+      renderFood();
+      addFoodSheet({savedMealId:r.savedMeal.id,savedMealName:r.savedMeal.name});
+    }catch(e){toast(e.message);}});
     try{ await foodApi(`/api/nutrition/${n.person.id}/saved-meals/${b.dataset.mealDel}`,'DELETE',{date:n.date});
       renderFood();toast('Saved meal deleted.');}catch(e){toast(e.message);}}));
   el.querySelectorAll('[data-food-edit]').forEach(b=>b.addEventListener('click',()=>{
@@ -857,7 +871,7 @@ function ffUnitOptions(selected){return FF_UNITS.map(u=>
 function addFoodSheet(prefill){
   const p=prefill||{};
   if(!p.meal){const h=new Date().getHours();p.meal=h<11?'Breakfast':h<15?'Lunch':h<21?'Dinner':'Snacks';}
-  openSheet((p.id?'Edit food — ':'Add food — ')+nutrition.person.name,`
+  openSheet(p.savedMealId?('Add to saved meal — '+p.savedMealName):((p.id?'Edit food — ':'Add food — ')+nutrition.person.name),`
     <label>Meal <select id="f-meal">${['Breakfast','Lunch','Dinner','Snacks'].map(m=>`<option${p.meal===m?' selected':''}>${m}</option>`).join('')}</select></label>
     <div class="row"><button class="btn secondary" id="f-scan-btn">Scan barcode</button>
     <button class="btn secondary" id="f-search-btn">Search</button>
@@ -874,23 +888,36 @@ function addFoodSheet(prefill){
     <p class="hint">Enter the nutrition above as it reads on the label — per ounce, per gram, per fluid ounce, per serving — then say how much you ate. The math (including oz ↔ g and fl oz ↔ cup conversions) is done for you.</p>
     <label>Nutrition above is per <input id="f-base-qty" type="number" step="any" value="1" style="width:80px">
       <select id="f-base-unit">${ffUnitOptions('serving')}</select></label>
+    <label>Unit name (optional, e.g. bagel) <input id="f-unit-name" type="text" placeholder="bagel, slice, can…" value="${esc(p.unitName||'')}"></label>
     <label>I ate <input id="f-qty" type="number" step="any" value="${p.quantity||1}" style="width:80px">
       <select id="f-unit">${ffUnitOptions(FF_UNITS.some(u=>u.id===p.unit)?p.unit:'serving')}</select></label>
     <p class="hint" id="f-scaled"></p></div>
     <label><input id="f-save" type="checkbox" style="width:auto"> Save to quick add</label>
     ${nutrition.savedFoods.length?`<h3>Quick add</h3>${nutrition.savedFoods.map(f=>`<button class="btn secondary" data-sheet-quick="${f.id}">${esc(f.name)} · ${f.calories} kcal</button>`).join(' ')}`:''}
     <p class="hint">Manual entry always works. Search uses Open Food Facts (per 100 g). Describe uses AI only if a key is configured on the server; otherwise enter your estimate here — check the numbers either way.</p>
-    <button class="btn" id="sheet-save">${p.id?'Save changes':'Add'}</button>`);
+    <button class="btn" id="sheet-save">${p.savedMealId?'Add to saved meal':(p.id?'Save changes':'Add')}</button>`);
 
+
+  const fillProduct=(x)=>{
+    $('#f-name').value=x.name;$('#f-brand').value=x.brand||'';
+    if(x.serving&&x.serving.calories>0){
+      $('#f-cal').value=x.serving.calories;$('#f-protein').value=x.serving.protein;
+      $('#f-carbs').value=x.serving.carbs;$('#f-fat').value=x.serving.fat;
+      $('#f-base-qty').value=x.serving.quantity;$('#f-base-unit').value='piece';
+      $('#f-unit-name').value=x.serving.unitName==='serving'?'':x.serving.unitName;
+      $('#f-qty').value=x.serving.quantity;$('#f-unit').value='piece';
+      toast('Filled per '+x.serving.label+' — set how much you ate (0.5 for half).');
+    }else{
+      $('#f-cal').value=x.calories;$('#f-protein').value=x.protein;
+      $('#f-carbs').value=x.carbs;$('#f-fat').value=x.fat;
+      $('#f-base-qty').value=100;$('#f-base-unit').value='g';
+      $('#f-qty').value=100;$('#f-unit').value='g';
+      toast('Filled per 100 g — set how much you ate, in grams or ounces.');
+    }
+    $('#f-cal').dispatchEvent(new Event('input'));};
   const lookupBarcode=async(code)=>{
     const r=await foodApi('/api/food-barcode?code='+encodeURIComponent(code));
-    const x=r.product;
-    $('#f-name').value=x.name;$('#f-brand').value=x.brand;$('#f-cal').value=x.calories;
-    $('#f-protein').value=x.protein;$('#f-carbs').value=x.carbs;$('#f-fat').value=x.fat;
-    $('#f-base-qty').value=100;$('#f-base-unit').value='g';
-    $('#f-qty').value=100;$('#f-unit').value='g';
-    document.querySelectorAll('#f-base-qty,#f-cal')[0].dispatchEvent(new Event('input'));
-    toast('Found: '+x.name+' — per 100 g. Set how much you ate.');};
+    fillProduct(r.product);};
   $('#f-scan-btn').addEventListener('click',async()=>{
     const secure=window.isSecureContext;
     if(!secure||typeof Html5Qrcode==='undefined'||!navigator.mediaDevices){
@@ -926,12 +953,7 @@ function addFoodSheet(prefill){
       $('#f-results').innerHTML='<p class="hint">'+esc(r.note)+'</p>'+r.results.map((x,i)=>
         `<button class="btn secondary" data-search-pick="${i}">${esc(x.name)} ${esc(x.brand)} · ${x.calories} kcal/100g</button>`).join(' ');
       $('#f-results').querySelectorAll('[data-search-pick]').forEach(b=>b.addEventListener('click',()=>{
-        const x=r.results[Number(b.dataset.searchPick)];
-        $('#f-name').value=x.name;$('#f-brand').value=x.brand;$('#f-cal').value=x.calories;
-        $('#f-protein').value=x.protein;$('#f-carbs').value=x.carbs;$('#f-fat').value=x.fat;
-        $('#f-base-qty').value=100;$('#f-base-unit').value='g';
-        $('#f-qty').value=100;$('#f-unit').value='g';updScaled();
-        toast('Filled per 100 g — set how much you ate, in grams or ounces.');}));
+        fillProduct(r.results[Number(b.dataset.searchPick)]);}));
     }catch(e){toast(e.message);}
   });
   const updScaled=()=>{const s=ffScale(Number($('#f-base-qty').value),$('#f-base-unit').value,
@@ -971,11 +993,14 @@ function addFoodSheet(prefill){
       meal:$('#f-meal').value,name:$('#f-name').value,brand:$('#f-brand').value,
       calories:Math.round(Number($('#f-cal').value)*scale),protein:Math.round(Number($('#f-protein').value)*scale*10)/10,
       carbs:Math.round(Number($('#f-carbs').value)*scale*10)/10,fat:Math.round(Number($('#f-fat').value)*scale*10)/10,
-      quantity:Number($('#f-qty').value)||1,unit:ffUnit($('#f-unit').value).label,
+      quantity:Number($('#f-qty').value)||1,unit:($('#f-unit-name').value.trim()||ffUnit($('#f-unit').value).label),
       saveFood:$('#f-save').checked,source:p.source||'manual'};
-    if(p.id)await foodApi(`/api/nutrition/${nutrition.person.id}/food/${p.id}`,'PUT',payload);
-    else await foodApi(`/api/nutrition/${nutrition.person.id}/food`,'POST',payload);
-    closeSheet();renderFood();toast(p.id?'Food updated.':'Food logged.');}catch(e){toast(e.message);}});
+    if(p.savedMealId){await foodApi(`/api/nutrition/${nutrition.person.id}/saved-meals/${p.savedMealId}/items`,'POST',payload);
+      closeSheet();renderFood();toast('Added to '+p.savedMealName+'.');}
+    else if(p.id){await foodApi(`/api/nutrition/${nutrition.person.id}/food/${p.id}`,'PUT',payload);
+      closeSheet();renderFood();toast('Food updated.');}
+    else{await foodApi(`/api/nutrition/${nutrition.person.id}/food`,'POST',payload);
+      closeSheet();renderFood();toast('Food logged.');}}catch(e){toast(e.message);}});
 }
 
 load().catch(() => toast('Could not reach the server. Is it running?'));

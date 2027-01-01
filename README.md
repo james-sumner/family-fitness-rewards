@@ -216,6 +216,12 @@ not appear in the other.
   (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
   migration with nothing pre-filled — she sets her own targets.
   Nutrition data is never sent in the public family state.
+- **Serving-size units:** when Open Food Facts knows the serving
+  (e.g. "1 bagel (95 g)"), scans/searches fill per that serving with
+  the unit named (bagel/slice/can); enter 0.5 for half. A custom unit
+  name can also be typed on any manual entry. Saved meals can be
+  built item by item ("+ New saved meal", "+ Add item" with
+  scan/search/manual) and items removed individually.
 - **Barcode scanner:** Scan barcode in Add food uses the phone camera
   (bundled html5-qrcode, Apache-2.0, no CDN or paid service) and looks
   the code up in Open Food Facts (per 100 g). Camera requires an HTTPS

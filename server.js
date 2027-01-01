@@ -1239,11 +1239,39 @@ app.post('/api/nutrition/:id/saved-meals',(req,res)=>{
     items=data.foodEntries.filter(f=>f.kidId===kid.id&&f.date===req.body.fromDate&&f.meal===req.body.fromMeal)
       .map(f=>({name:f.name,brand:f.brand,calories:f.calories,protein:f.protein,carbs:f.carbs,fat:f.fat,quantity:f.quantity,unit:f.unit}));
     if(!items.length)return res.status(400).json({error:'Nothing logged in that meal to save.'});
-  }else return res.status(400).json({error:'Pick a logged meal to save, or send items.'});
+  } // else: empty meal, items added one by one
   const totals=items.reduce((a,i)=>({calories:a.calories+i.calories,protein:a.protein+i.protein,carbs:a.carbs+i.carbs,fat:a.fat+i.fat}),{calories:0,protein:0,carbs:0,fat:0});
   const meal={id:data.nextSavedMealId++,name,items,totals,timesUsed:0,createdBy:kid.name,createdAt:new Date().toISOString(),lastUsedAt:null};
   data.savedMeals.push(meal);save();
   res.json({ok:true,savedMeal:meal,nutrition:nutritionState(kid,req.body.date||req.body.fromDate||dateKey(...Object.values(chicagoYMD(new Date()))))});
+});
+app.post('/api/nutrition/:id/saved-meals/:mealId/items',(req,res)=>{
+  const kid=personOr404(req,res); if(!kid)return;
+  const meal=data.savedMeals.find(m=>m.id===Number(req.params.mealId));
+  if(!meal)return res.status(404).json({error:'Saved meal not found.'});
+  let f; try{f=parseFood(req.body);}catch(e){return res.status(400).json({error:e.message});}
+  meal.items.push({name:f.name,brand:f.brand,calories:f.calories,protein:f.protein,
+    carbs:f.carbs,fat:f.fat,quantity:f.quantity,unit:f.unit});
+  meal.totals=meal.items.reduce((a,i)=>({calories:a.calories+i.calories,
+    protein:a.protein+i.protein,carbs:a.carbs+i.carbs,fat:a.fat+i.fat}),
+    {calories:0,protein:0,carbs:0,fat:0});
+  save();
+  res.json({ok:true,savedMeal:meal,
+    nutrition:nutritionState(kid,req.body.date||dateKey(...Object.values(chicagoYMD(new Date()))))});
+});
+app.delete('/api/nutrition/:id/saved-meals/:mealId/items/:index',(req,res)=>{
+  const kid=personOr404(req,res); if(!kid)return;
+  const meal=data.savedMeals.find(m=>m.id===Number(req.params.mealId));
+  if(!meal)return res.status(404).json({error:'Saved meal not found.'});
+  const idx=Number(req.params.index);
+  if(!(idx>=0&&idx<meal.items.length))return res.status(404).json({error:'Item not found.'});
+  meal.items.splice(idx,1);
+  meal.totals=meal.items.reduce((a,i)=>({calories:a.calories+i.calories,
+    protein:a.protein+i.protein,carbs:a.carbs+i.carbs,fat:a.fat+i.fat}),
+    {calories:0,protein:0,carbs:0,fat:0});
+  save();
+  res.json({ok:true,savedMeal:meal,
+    nutrition:nutritionState(kid,req.body.date||dateKey(...Object.values(chicagoYMD(new Date()))))});
 });
 app.post('/api/nutrition/:id/log-meal',(req,res)=>{
   const kid=personOr404(req,res); if(!kid)return;
@@ -1263,18 +1291,39 @@ app.delete('/api/nutrition/:id/saved-meals/:mealId',(req,res)=>{
   data.savedMeals=data.savedMeals.filter(m=>m.id!==meal.id);save();
   res.json({ok:true,nutrition:nutritionState(kid,req.body.date||dateKey(...Object.values(chicagoYMD(new Date()))))});
 });
+function offProduct(prod){
+  const n=prod.nutriments||{};
+  const per100={calories:Math.round(n['energy-kcal_100g']||0),
+    protein:Math.round((n.proteins_100g||0)*10)/10,
+    carbs:Math.round((n.carbohydrates_100g||0)*10)/10,
+    fat:Math.round((n.fat_100g||0)*10)/10};
+  let serving=null;
+  if(n['energy-kcal_serving']!=null&&prod.serving_size){
+    // e.g. "1 bagel (95 g)" -> qty 1, unit name "bagel", grams 95
+    const s=String(prod.serving_size);
+    const m=s.match(/^\s*([\d.]+)\s*([A-Za-z][A-Za-z ]*?)?\s*(?:\(([\d.]+)\s*g\))?\s*$/);
+    serving={label:s,quantity:m?Number(m[1])||1:1,
+      unitName:m&&m[2]?m[2].trim():'serving',
+      grams:m&&m[3]?Number(m[3]):(Number(prod.serving_quantity)||null),
+      calories:Math.round(n['energy-kcal_serving']||0),
+      protein:Math.round((n.proteins_serving||0)*10)/10,
+      carbs:Math.round((n.carbohydrates_serving||0)*10)/10,
+      fat:Math.round((n.fat_serving||0)*10)/10};
+  }
+  return{name:prod.product_name||'Unnamed',
+    brand:Array.isArray(prod.brands)?prod.brands.join(', '):(prod.brands||''),
+    servingSize:prod.serving_size||'',quantity:prod.quantity||'',per100,serving};
+}
 app.get('/api/food-search',async(req,res)=>{
     const q=String(req.query.q||'').trim(); if(!q)return res.status(400).json({error:'Type a food to search.'});
   try{
-    const url='https://search.openfoodfacts.org/search?q='+encodeURIComponent(q)+'&page_size=10&fields=product_name,brands,nutriments,serving_size';
+    const url='https://search.openfoodfacts.org/search?q='+encodeURIComponent(q)+'&page_size=10&fields=product_name,brands,nutriments,serving_size,serving_quantity';
     const r=await fetch(url,{headers:{'User-Agent':'FamilyFitnessCombined/1.0 (self-hosted family app)'}});
     if(!r.ok)throw new Error('Open Food Facts returned '+r.status);
     const j=await r.json();
-    const results=(j.hits||j.products||[]).map(p=>{const n=p.nutriments||{};return{
-      name:p.product_name||'Unnamed',brand:Array.isArray(p.brands)?p.brands.join(', '):(p.brands||''),serving:p.serving_size||'100 g',
-      calories:Math.round(n['energy-kcal_100g']||0),protein:Math.round((n.proteins_100g||0)*10)/10,
-      carbs:Math.round((n.carbohydrates_100g||0)*10)/10,fat:Math.round((n.fat_100g||0)*10)/10};})
-      .filter(x=>x.calories>0);
+    const results=(j.hits||j.products||[]).map(p=>{const o=offProduct(p);
+      return{...o,serving:o.servingSize||'100 g',...o.per100};})
+      .filter(x=>x.calories>0||(x.serving&&x.serving.calories>0));
     res.json({results,note:'Open Food Facts community data, per 100 g — check the numbers.'});
   }catch(e){res.status(502).json({error:'Food search unavailable ('+e.message+'). Use Manual instead.'});}
 });
@@ -1283,20 +1332,16 @@ app.get('/api/food-barcode',async(req,res)=>{
   if(code.length<8||code.length>14)return res.status(400).json({error:'That does not look like a barcode number (8–14 digits).'});
   try{
     const url='https://world.openfoodfacts.org/api/v2/product/'+code+
-      '.json?fields=product_name,brands,nutriments,serving_size,quantity';
+      '.json?fields=product_name,brands,nutriments,serving_size,serving_quantity,quantity';
     const r=await fetch(url,{headers:{'User-Agent':'FamilyFitnessCombined/1.0 (self-hosted family app)'}});
     if(r.status===404)return res.status(404).json({error:'Barcode '+code+' is not in Open Food Facts yet. Enter it manually — check "Save to quick add" so it is one tap next time.'});
     if(!r.ok)throw new Error('Open Food Facts returned '+r.status);
     const j=await r.json(); const prod=j.product;
     if(!prod)return res.status(404).json({error:'Barcode '+code+' is not in Open Food Facts yet. Enter it manually.'});
-    const n=prod.nutriments||{};
-    res.json({code,product:{name:prod.product_name||'Unnamed',brand:prod.brands||'',
-      serving:prod.serving_size||'100 g',quantity:prod.quantity||'',
-      calories:Math.round(n['energy-kcal_100g']||0),
-      protein:Math.round((n.proteins_100g||0)*10)/10,
-      carbs:Math.round((n.carbohydrates_100g||0)*10)/10,
-      fat:Math.round((n.fat_100g||0)*10)/10},
-      note:'Open Food Facts community data, per 100 g — check the numbers.'});
+    const o=offProduct(prod);
+    res.json({code,product:{...o,...o.per100},
+      note:o.serving?'Open Food Facts community data — filled per serving ('+o.serving.label+'). Check the numbers.'
+                     :'Open Food Facts community data, per 100 g — check the numbers.'});
   }catch(e){res.status(502).json({error:'Barcode lookup unavailable ('+e.message+'). Use Manual instead.'});}
 });
 app.post('/api/describe-food',async(req,res)=>{
