@@ -859,8 +859,10 @@ function addFoodSheet(prefill){
   if(!p.meal){const h=new Date().getHours();p.meal=h<11?'Breakfast':h<15?'Lunch':h<21?'Dinner':'Snacks';}
   openSheet((p.id?'Edit food — ':'Add food — ')+nutrition.person.name,`
     <label>Meal <select id="f-meal">${['Breakfast','Lunch','Dinner','Snacks'].map(m=>`<option${p.meal===m?' selected':''}>${m}</option>`).join('')}</select></label>
-    <div class="row"><button class="btn secondary" id="f-search-btn">Search</button>
+    <div class="row"><button class="btn secondary" id="f-scan-btn">Scan barcode</button>
+    <button class="btn secondary" id="f-search-btn">Search</button>
     <button class="btn secondary" id="f-describe-btn">Describe</button></div>
+    <div id="f-scanner"></div>
     <div id="f-results"></div>
     <label>Name <input id="f-name" type="text" value="${esc(p.name||'')}"></label>
     <label>Brand <input id="f-brand" type="text" value="${esc(p.brand||'')}"></label>
@@ -879,6 +881,45 @@ function addFoodSheet(prefill){
     ${nutrition.savedFoods.length?`<h3>Quick add</h3>${nutrition.savedFoods.map(f=>`<button class="btn secondary" data-sheet-quick="${f.id}">${esc(f.name)} · ${f.calories} kcal</button>`).join(' ')}`:''}
     <p class="hint">Manual entry always works. Search uses Open Food Facts (per 100 g). Describe uses AI only if a key is configured on the server; otherwise enter your estimate here — check the numbers either way.</p>
     <button class="btn" id="sheet-save">${p.id?'Save changes':'Add'}</button>`);
+
+  const lookupBarcode=async(code)=>{
+    const r=await foodApi('/api/food-barcode?code='+encodeURIComponent(code));
+    const x=r.product;
+    $('#f-name').value=x.name;$('#f-brand').value=x.brand;$('#f-cal').value=x.calories;
+    $('#f-protein').value=x.protein;$('#f-carbs').value=x.carbs;$('#f-fat').value=x.fat;
+    $('#f-base-qty').value=100;$('#f-base-unit').value='g';
+    $('#f-qty').value=100;$('#f-unit').value='g';
+    document.querySelectorAll('#f-base-qty,#f-cal')[0].dispatchEvent(new Event('input'));
+    toast('Found: '+x.name+' — per 100 g. Set how much you ate.');};
+  $('#f-scan-btn').addEventListener('click',async()=>{
+    const secure=window.isSecureContext;
+    if(!secure||typeof Html5Qrcode==='undefined'||!navigator.mediaDevices){
+      const code=window.prompt('Camera scanning needs an HTTPS page. Type or paste the barcode number instead:');
+      if(code){try{await lookupBarcode(code.trim());}catch(e){toast(e.message);}}
+      return;}
+    const box=$('#f-scanner');
+    box.innerHTML='<div id="f-scan-view" style="width:100%"></div>'+
+      '<button class="btn secondary" id="f-scan-stop">Stop camera</button>'+
+      '<button class="btn secondary" id="f-scan-type">Type number instead</button>';
+    const scanner=new Html5Qrcode('f-scan-view');
+    const stop=async()=>{try{await scanner.stop();}catch(e){} box.innerHTML='';};
+    $('#f-scan-stop').addEventListener('click',stop);
+    $('#f-scan-type').addEventListener('click',async()=>{await stop();
+      const code=window.prompt('Barcode number:');
+      if(code){try{await lookupBarcode(code.trim());}catch(e){toast(e.message);}}});
+    try{
+      await scanner.start({facingMode:'environment'},
+        {fps:10,qrbox:{width:260,height:160},
+         formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13,
+           Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,
+           Html5QrcodeSupportedFormats.UPC_E]},
+        async(decoded)=>{await stop();
+          try{await lookupBarcode(decoded);}catch(e){toast(e.message);}},
+        ()=>{});
+    }catch(e){box.innerHTML='';toast('Camera unavailable ('+e.message+'). Type the barcode number instead.');
+      const code=window.prompt('Barcode number:');
+      if(code){try{await lookupBarcode(code.trim());}catch(err){toast(err.message);}}}
+  });
   $('#f-search-btn').addEventListener('click',async()=>{
     const q=window.prompt('Search Open Food Facts:'); if(!q)return;
     try{ const r=await foodApi('/api/food-search?q='+encodeURIComponent(q));

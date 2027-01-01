@@ -1278,6 +1278,27 @@ app.get('/api/food-search',async(req,res)=>{
     res.json({results,note:'Open Food Facts community data, per 100 g — check the numbers.'});
   }catch(e){res.status(502).json({error:'Food search unavailable ('+e.message+'). Use Manual instead.'});}
 });
+app.get('/api/food-barcode',async(req,res)=>{
+  const code=String(req.query.code||'').replace(/\D/g,'');
+  if(code.length<8||code.length>14)return res.status(400).json({error:'That does not look like a barcode number (8–14 digits).'});
+  try{
+    const url='https://world.openfoodfacts.org/api/v2/product/'+code+
+      '.json?fields=product_name,brands,nutriments,serving_size,quantity';
+    const r=await fetch(url,{headers:{'User-Agent':'FamilyFitnessCombined/1.0 (self-hosted family app)'}});
+    if(r.status===404)return res.status(404).json({error:'Barcode '+code+' is not in Open Food Facts yet. Enter it manually — check "Save to quick add" so it is one tap next time.'});
+    if(!r.ok)throw new Error('Open Food Facts returned '+r.status);
+    const j=await r.json(); const prod=j.product;
+    if(!prod)return res.status(404).json({error:'Barcode '+code+' is not in Open Food Facts yet. Enter it manually.'});
+    const n=prod.nutriments||{};
+    res.json({code,product:{name:prod.product_name||'Unnamed',brand:prod.brands||'',
+      serving:prod.serving_size||'100 g',quantity:prod.quantity||'',
+      calories:Math.round(n['energy-kcal_100g']||0),
+      protein:Math.round((n.proteins_100g||0)*10)/10,
+      carbs:Math.round((n.carbohydrates_100g||0)*10)/10,
+      fat:Math.round((n.fat_100g||0)*10)/10},
+      note:'Open Food Facts community data, per 100 g — check the numbers.'});
+  }catch(e){res.status(502).json({error:'Barcode lookup unavailable ('+e.message+'). Use Manual instead.'});}
+});
 app.post('/api/describe-food',async(req,res)=>{
     const key=process.env.AI_API_KEY||process.env.OPENAI_API_KEY;
   if(!key)return res.status(501).json({error:'No AI key configured on this server. Describe is manual here: type your best estimate in Manual — it is labeled and editable. Set AI_API_KEY (and optionally AI_API_URL/AI_MODEL) to enable AI estimates.'});

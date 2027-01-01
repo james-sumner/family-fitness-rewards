@@ -216,6 +216,10 @@ not appear in the other.
   (2,255 kcal), 255 → 230 lb. Helen's profile is created by the
   migration with nothing pre-filled — she sets her own targets.
   Nutrition data is never sent in the public family state.
+- **Barcode scanner:** Scan barcode in Add food uses the phone camera
+  (bundled html5-qrcode, Apache-2.0, no CDN or paid service) and looks
+  the code up in Open Food Facts (per 100 g). Camera requires an HTTPS
+  page; on plain HTTP it falls back to typing/pasting the number.
 - **Units of measure:** nutrition can be entered per serving, piece,
   gram, ounce, pound, kilogram, milliliter, fluid ounce, cup,
   tablespoon, teaspoon, or liter; enter how much was eaten (any unit
